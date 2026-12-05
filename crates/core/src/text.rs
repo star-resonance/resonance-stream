@@ -13,12 +13,11 @@ lazy_static! {
     static ref RECRUIT_PATTERN: Regex = Regex::new(r"@[A-Za-z0-9]+").unwrap();
     static ref NUM_UNIT_PATTERN: Regex = Regex::new(r"(\d+)(種|人|周|回)").unwrap();
     static ref THINK_PATTERN: Regex = Regex::new(r"(?s)<think>.*?</think>\s*").unwrap();
-    /// A turn header the model wrote out: the tag and the role word that follows
-    /// it (`<start_of_turn>model` + newline), which is not part of the translation.
-    static ref ROLE_HEADER_PATTERN: Regex =
-        Regex::new(r"<start_of_turn>\s*(?:model|user)(?:\s+|$)").unwrap();
-    static ref TURN_TAG_PATTERN: Regex =
-        Regex::new(r"</?end_of_turn>|</?start_of_turn>|<bos>|<eos>").unwrap();
+    /// The text of any Hy-MT3 special token: `<｜hy_User｜>`, the BOS, the eos
+    /// `<｜hy_place▁holder▁no▁2｜>` and every other `<｜hy_…｜>` of the vocabulary
+    /// (a superset of the contract's four). In Hy the role is the tag itself:
+    /// no role word follows it, so nothing but the tag goes.
+    static ref HY_TOKEN_PATTERN: Regex = Regex::new(r"<｜hy_[^｜<>]{1,64}｜>").unwrap();
     static ref SPACE_BEFORE_PUNCT: Regex = Regex::new(r"\s+([.!?,~])").unwrap();
     static ref EXTRA_SPACES: Regex = Regex::new(r"\s+").unwrap();
     /// A placeholder as the model may hand it back: `[P3]`, but also `[P 3]`,
@@ -332,10 +331,8 @@ pub fn postprocess_text(translated: &str, shield: &ShieldData) -> String {
     // 1. Strip <think> tags
     let mut final_text = THINK_PATTERN.replace_all(translated, "").to_string();
 
-    // 2. Strip leaked model turn tokens (</end_of_turn> etc.), a leaked role
-    // header whole first so its word does not stay behind
-    final_text = ROLE_HEADER_PATTERN.replace_all(&final_text, "").to_string();
-    final_text = TURN_TAG_PATTERN.replace_all(&final_text, "").to_string();
+    // 2. Strip leaked Hy special tokens (`<｜hy_Assistant｜>`, the eos text, ...)
+    final_text = HY_TOKEN_PATTERN.replace_all(&final_text, "").to_string();
 
     // Restore shielded words in one pass. Matching the whole `[P<n>]` token
     // means [P1] can never eat part of [P10]; a number we never issued is
@@ -380,21 +377,27 @@ pub fn translate_masked(
 
 // --- The model request ---
 
-/// The prompt for one chat line. Must match `make_prompt()` of the
-/// fine-tuning (see `translation_prompt_is_pinned`).
+/// Hy-MT3's special tokens as text (resonance-lab contract, section 0).
+const HY_BOS: &str = "<｜hy_begin▁of▁sentence｜>";
+const HY_USER: &str = "<｜hy_User｜>";
+const HY_ASSISTANT: &str = "<｜hy_Assistant｜>";
+/// The eos (id 120020): the server's end of generation.
+const HY_EOS: &str = "<｜hy_place▁holder▁no▁2｜>";
+/// The two instruction sentences of the plain prompt.
+const HY_TASK: &str = "Translate the following text into Korean.";
+const HY_ONLY: &str =
+    "Note that you should only output the translated result without any additional explanation:";
+
+/// The prompt for one chat line: Hy-MT3's plain prompt. Must match
+/// `prompts.build_prompt("hy", "ja-ko", line)` in resonance-lab and the
+/// contract's section 0 (`.memory/active-issues/stream-contract.md`); pinned
+/// by `translation_prompt_is_pinned` to case `plain` of
+/// `configs/hints/s4.cases.json`. BOS is the literal text at the start and
+/// nothing else adds one (the GGUF has no `add_bos_token` key). No `[P0]`
+/// rule and no example line: the model gets what training saw.
 pub fn translation_prompt(jp_text: &str) -> String {
     format!(
-        "<bos><start_of_turn>user\n\
-        You are a professional Japanese (ja) to Korean (ko) translator. \
-        Your goal is to accurately convey the meaning and nuances of the original Japanese text \
-        while adhering to Korean grammar, vocabulary, and cultural sensitivities.\n\
-        The input may contain placeholders such as [P0], [P1], [P2], etc. \
-        These represent protected terms. Copy them verbatim into the translation at the correct position.\n\
-        Example: '今日は[P0]と[P1]で行く' → '오늘은 [P0]와 [P1]에서 가'\n\
-        Produce only the Korean translation, without any additional explanations or commentary. \
-        Please translate the following Japanese text into Korean:\n\
-        {}<end_of_turn>\n\
-        <start_of_turn>model\n",
+        "{HY_BOS}{HY_USER}{HY_TASK} {HY_ONLY}\n\n{}{HY_ASSISTANT}",
         sanitize_input(jp_text)
     )
 }
@@ -418,18 +421,22 @@ pub fn completion_request(jp_text: &str) -> serde_json::Value {
         "temperature": 0.1,
         "n_predict": output_token_limit(jp_text),
         "max_tokens": output_token_limit(jp_text),
-        "stop": ["<end_of_turn>", "<eos>"]
+        // The server's own EOG (the eos) is the real stop; this string is a
+        // belt. NOT VERIFIED that llama-server matches a stop string against
+        // a special token's text: nothing depends on it.
+        "stop": [HY_EOS]
     })
 }
 
-/// Chat text must not open or close a turn of the prompt.
+/// Chat text must not carry a Hy special token (it could open or close a
+/// turn of the prompt). Removed until nothing changes: one pass can join the
+/// halves of a token (`<｜hy_Us<｜hy_User｜>er｜>`).
 fn sanitize_input(text: &str) -> String {
-    text.replace("<start_of_turn>", "")
-        .replace("<end_of_turn>", "")
-        .replace("<bos>", "")
-        .replace("<eos>", "")
-        .replace("</start_of_turn>", "")
-        .replace("</end_of_turn>", "")
+    let mut text = text.to_string();
+    while let std::borrow::Cow::Owned(next) = HY_TOKEN_PATTERN.replace_all(&text, "") {
+        text = next;
+    }
+    text
 }
 
 /// Lines the translator remembers (`TranslationCache`).
@@ -746,92 +753,12 @@ mod tests {
     }
 
     #[test]
-    fn test_strips_end_of_turn_closing() {
-        // Standard observed case: 장미석</end_of_turn>
-        assert_eq!(
-            postprocess_text("장미석</end_of_turn>", &empty_shield()),
-            "장미석"
-        );
-    }
-
-    #[test]
-    fn test_strips_end_of_turn_no_slash() {
-        assert_eq!(
-            postprocess_text("안녕<end_of_turn>", &empty_shield()),
-            "안녕"
-        );
-    }
-
-    #[test]
-    fn test_strips_start_of_turn_leakage() {
-        assert_eq!(
-            postprocess_text("<start_of_turn>안녕", &empty_shield()),
-            "안녕"
-        );
-    }
-
-    #[test]
-    fn test_strips_bos_eos_tokens() {
-        assert_eq!(
-            postprocess_text("<bos>번역 결과<eos>", &empty_shield()),
-            "번역 결과"
-        );
-    }
-
-    #[test]
-    fn test_strips_multiple_tags_in_one_output() {
-        assert_eq!(
-            postprocess_text("<bos>번역 결과</end_of_turn>", &empty_shield()),
-            "번역 결과"
-        );
-    }
-
-    #[test]
-    fn test_turn_tag_with_placeholder_restoration() {
-        // Tag leaked alongside a placeholder that must be restored
-        let mut replacements = HashMap::new();
-        replacements.insert("[P0]".to_string(), "장미석".to_string());
-        let shield = ShieldData {
-            masked_text: String::new(),
-            replacements,
-        };
-        assert_eq!(postprocess_text("[P0]</end_of_turn>", &shield), "장미석");
-    }
-
-    #[test]
-    fn test_turn_tag_injected_mid_sentence() {
-        // Defensive: prompt injection inserts tag mid-output
-        assert_eq!(
-            postprocess_text("안녕</end_of_turn>하세요", &empty_shield()),
-            "안녕하세요"
-        );
-    }
-
-    #[test]
     fn test_clean_output_unchanged() {
         // No tags — output must pass through unmodified
         assert_eq!(
             postprocess_text("오늘 날씨가 좋네요.", &empty_shield()),
             "오늘 날씨가 좋네요."
         );
-    }
-
-    #[test]
-    fn test_think_and_turn_tag_combined() {
-        // Both <think> block and </end_of_turn> present simultaneously
-        assert_eq!(
-            postprocess_text(
-                "<think>내부 추론...</think>번역 결과</end_of_turn>",
-                &empty_shield()
-            ),
-            "번역 결과"
-        );
-    }
-
-    #[test]
-    fn test_only_tags_no_content() {
-        // Edge: output is nothing but tags — should produce empty string
-        assert_eq!(postprocess_text("</end_of_turn>", &empty_shield()), "");
     }
 
     #[test]
@@ -1209,28 +1136,7 @@ mod tests {
     }
 
     #[test]
-    fn a_leaked_role_header_goes_whole_not_just_its_tag() {
-        // W-12: only the tag used to go, and the role word stayed ("model 번역").
-        for (leaked, want) in [
-            ("<start_of_turn>model\n번역</end_of_turn><eos>", "번역"),
-            ("<start_of_turn>model\r\n번역", "번역"),
-            ("<start_of_turn>user\n안녕하세요", "안녕하세요"),
-            ("<start_of_turn>model 번역", "번역"),
-            ("<start_of_turn>model", ""),
-            (
-                "번역<end_of_turn>\n<start_of_turn>model\n두 번째",
-                "번역 두 번째",
-            ),
-        ] {
-            assert_eq!(restored(leaked), want, "output {leaked:?}");
-        }
-    }
-
-    #[test]
-    fn a_word_that_only_starts_like_a_role_stays() {
-        // The word goes only as the header: a tag followed by "modeling" is
-        // still just a stray tag.
-        assert_eq!(restored("<start_of_turn>modeling 번역"), "modeling 번역");
+    fn ordinary_words_like_model_or_user_stay() {
         assert_eq!(
             restored("a model city, the user's"),
             "a model city, the user's"
