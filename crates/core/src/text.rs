@@ -935,7 +935,7 @@ mod tests {
 
     /// Case `plain` of resonance-lab `configs/hints/s4.cases.json` (sha256
     /// c7412485ae940452fb0e9210cb406d27888f1aca3acde84837f0026f08a2fa2c, lab
-    /// 6ad2952f), field `prompt`, copied by script: the contract's plain string.
+    /// 796467a), field `prompt`, copied by script: the contract's plain string.
     const PINNED_PLAIN: &str = "<｜hy_begin▁of▁sentence｜><｜hy_User｜>Translate the following text into Korean. Note that you should only output the translated result without any additional explanation:\n\n今日はどこ行く？<｜hy_Assistant｜>";
     /// The same template with a made-up line holding a placeholder (the
     /// contract has no `[P0]` golden; see `the_placeholder_prompt_is_the_template`).
@@ -1468,7 +1468,7 @@ mod tests {
     // --- The hinted prompt (MT3-6b): contract section 0, case by case ---
 
     /// Case `two` of resonance-lab `configs/hints/s4.cases.json` (sha256
-    /// c7412485..., lab 6ad2952f, copied to `data/`), field `prompt`, written
+    /// c7412485..., lab 796467a, copied to `data/`), field `prompt`, written
     /// by script: the contract's hinted string.
     const PINNED_HINTED: &str = "<｜hy_begin▁of▁sentence｜><｜hy_User｜>Reference the following translations:\n月影 translates to 월광\n光盾 translates to 광휘\n\nTranslate the following text into Korean. Note that you must ONLY output the translated result without any additional explanation:\n\n今日は月影と光盾で行く<｜hy_Assistant｜>";
 
