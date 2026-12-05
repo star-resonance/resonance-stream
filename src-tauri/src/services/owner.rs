@@ -19,20 +19,21 @@ use tauri::{AppHandle, Manager};
 
 /// The app sends Hy-MT3's prompt; a TranslateGemma model (1.x, what 0.6.x downloaded) or none at all
 /// would give wrong translations, so the translator is not started until the new model is downloaded
-/// (the update dialog or the setup wizard store its version). Says so in the system log (D-37).
+/// (the update dialog or the setup wizard store its version). Says so in the system log and as the
+/// translator's Off state (D-37). `--no-translator` uses no model, so it is never held back.
 fn installed_model_speaks_hy_prompt(app: &AppHandle) -> bool {
+    if crate::test_env::no_translator() {
+        return true;
+    }
     let installed = crate::config::load_metadata(app).current_model_version;
     if resonance_core::download::model_speaks_hy_prompt(&installed) {
         return true;
     }
-    inject_system_message(
-        app,
-        SystemLogLevel::Warning,
-        "Model",
-        format!(
-            "The translator was not started: the installed model ({installed}) is not the one this version translates with. Download the new model (update dialog or setup) to translate."
-        ),
+    let why = format!(
+        "The translator was not started: the installed model ({installed}) is not the one this version translates with. Download the new model (update dialog or setup) to translate."
     );
+    inject_system_message(app, SystemLogLevel::Warning, "Model", why.as_str());
+    translator::emit_translator_state(app, resonance_types::TranslatorState::Off, &why);
     false
 }
 
@@ -80,6 +81,8 @@ impl Services {
         let mut slot = self.translator.lock();
         *slot = None;
         if !installed_model_speaks_hy_prompt(app) {
+            // As `stop_translator`: no worker still starting up reports on, or relaunches, a server.
+            self.generations.retire();
             return;
         }
         *slot = Some(translator::start_translator_worker(

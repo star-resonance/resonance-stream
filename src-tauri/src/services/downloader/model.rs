@@ -97,6 +97,7 @@ pub async fn fetch_model(app: &AppHandle) -> Result<(), String> {
                 },
             );
             commit_model_version(app, &version);
+            start_translator_on_new_model(app, false);
             return Ok(());
         }
         inject_system_message(
@@ -144,7 +145,9 @@ pub async fn fetch_model(app: &AppHandle) -> Result<(), String> {
         // speaks this app's prompt (`Services::start_translator`), so the old version would keep it off.
         commit_model_version(app, &version);
     }
-    if was_running {
+    if replaced.is_ok() {
+        start_translator_on_new_model(app, was_running);
+    } else if was_running {
         state.services.start_translator(app);
     }
     if let Err(e) = replaced {
@@ -176,6 +179,17 @@ pub async fn fetch_model(app: &AppHandle) -> Result<(), String> {
     );
 
     Ok(())
+}
+
+/// After a model is in place and its version stored: the translator comes back if it was running,
+/// and starts if translation is on but it was held back for an older model (`Services::start_translator`
+/// says so; idempotent). The setup wizard has translation off until it finishes, which starts it.
+fn start_translator_on_new_model(app: &AppHandle, was_running: bool) {
+    if was_running || crate::config::current_config(app).use_translation {
+        app.state::<crate::AppState>()
+            .services
+            .start_translator(app);
+    }
 }
 
 /// Records the installed model's version, so the update checker knows we have it and the translator
