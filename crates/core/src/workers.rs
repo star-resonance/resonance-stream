@@ -370,16 +370,32 @@ mod tests {
         }
     }
 
+    /// Hy-MT3-1.8B's offloadable layers: 32 blocks + the output layer.
+    const LAYERS: u32 = 33;
+
     #[test]
     fn the_gpu_takes_layers_by_tier_and_the_cpu_none() {
-        // The numbers llama-server's `-ngl` has always been given.
+        // Hy-MT3-1.8B's table, one for all models (tasks#55, MT3-7).
         assert_eq!(
             [Low, Middle, High, VeryHigh].map(|tier| gpu_layers(Gpu, tier)),
-            [12, 24, 32, 99]
+            [11, 22, 32, 99]
         );
         for tier in Tier::ALL {
             assert_eq!(gpu_layers(Cpu, *tier), 0, "{tier:?}");
         }
+    }
+
+    #[test]
+    fn each_tier_takes_its_share_of_the_offloadable_layers() {
+        let [low, middle, high, very_high] =
+            [Low, Middle, High, VeryHigh].map(|tier| gpu_layers(Gpu, tier));
+        assert!(low < middle && middle < high && high < very_high);
+        assert!(low < LAYERS && middle < LAYERS);
+        assert!(low.abs_diff(LAYERS / 3) <= 1, "low {low}");
+        assert!(middle.abs_diff(2 * LAYERS / 3) <= 1, "middle {middle}");
+        // High holds every block; only the output layer stays on the CPU.
+        assert_eq!(high, LAYERS - 1);
+        assert!(very_high >= LAYERS);
     }
 
     #[test]
