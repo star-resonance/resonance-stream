@@ -30,8 +30,8 @@ fn the_request_is_a_completion_with_the_prompt_and_an_output_limit() {
     assert_eq!(requests[0].method, "POST");
     let body = requests[0].json();
     let prompt = body["prompt"].as_str().unwrap();
-    assert!(prompt.starts_with("<bos><start_of_turn>user\n"));
-    assert!(prompt.ends_with("[P0]こんにちは<end_of_turn>\n<start_of_turn>model\n"));
+    assert!(prompt.starts_with("<｜hy_begin▁of▁sentence｜><｜hy_User｜>"));
+    assert!(prompt.ends_with("explanation:\n\n[P0]こんにちは<｜hy_Assistant｜>"));
     assert_eq!(body["n_predict"], output_token_limit("[P0]こんにちは"));
     assert_eq!(llama.prompted_lines(), ["[P0]こんにちは"]);
 }

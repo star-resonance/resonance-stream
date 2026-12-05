@@ -493,4 +493,25 @@ mod tests {
             .as_deref()
             .is_some_and(|t| t.contains("Taro")));
     }
+
+    #[test]
+    fn a_laughter_only_line_is_answered_without_the_model_and_settles() {
+        let mut sink = Recorder::new();
+        let chat = owed(&mut sink, 1, "草");
+        let mut cache = TranslationCache::new(8);
+        let result = run_translation_job(&mut sink, &chat, &mut cache, |_| {
+            panic!("the model is not asked for a laughter-only line")
+        });
+        assert_eq!(result, JobResult::Done);
+        assert_eq!(
+            sink.effects,
+            ["archive 1 Both ㅋㅋㅋ", "translation 1 ㅋㅋㅋ"]
+        );
+        assert_eq!(
+            sink.history.get(1).unwrap().translated.as_deref(),
+            Some("ㅋㅋㅋ")
+        );
+        assert!(!sink.ledger.is_owed(1));
+        assert!(cache.is_empty());
+    }
 }

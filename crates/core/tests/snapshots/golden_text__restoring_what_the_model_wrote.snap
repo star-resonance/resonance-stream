@@ -14,11 +14,17 @@ final:  "<3> <4> <5> <6>"
 model:  "<think>생각 중\n여러 줄</think>  번역 결과"
 final:  "번역 결과"
 
-model:  "번역<end_of_turn>"
+model:  "번역<｜hy_place▁holder▁no▁2｜>"
 final:  "번역"
 
-model:  "<start_of_turn>model\n번역</end_of_turn><eos>"
+model:  "<｜hy_Assistant｜>번역<｜hy_place▁holder▁no▁2｜>"
 final:  "번역"
+
+model:  "<｜hy_Assistant｜>model 번역"
+final:  "model 번역"
+
+model:  "Gemma 태그는 글자<end_of_turn>"
+final:  "Gemma 태그는 글자<end_of_turn>"
 
 model:  "안녕 ! 잘 가 ~ 정말 ?"
 final:  "안녕! 잘 가~ 정말?"

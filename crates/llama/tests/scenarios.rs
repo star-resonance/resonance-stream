@@ -69,8 +69,8 @@ fn names_and_dictionary_terms_go_out_masked_and_come_back() {
 #[test]
 fn model_noise_is_cleaned_from_the_translation() {
     let llama = MockLlama::start();
-    // Leaked turn tags, a re-cased and re-spaced placeholder.
-    llama.content("<think>hmm</think> [ p0 ]님 안녕 <end_of_turn>");
+    // Leaked Hy tokens, a re-cased and re-spaced placeholder.
+    llama.content("<think>hmm</think> [ p0 ]님 안녕 <｜hy_place▁holder▁no▁2｜>");
     let rows = Harness::new(&llama).run(&packets(&[
         chat(1, 100, "たろう", "gg").frame(),
         chat(2, 101, "はなこ", "たろうさんこんにちは").frame(),
@@ -183,4 +183,26 @@ fn a_server_that_keeps_failing_is_restarted_then_given_up_on() {
     };
     assert!(give_up);
     assert_eq!(restarts, resonance_core::workers::MAX_RESTARTS);
+}
+
+#[test]
+fn a_laughter_only_line_never_reaches_the_model() {
+    let llama = MockLlama::start();
+    llama.content("ㅋㅋ 고마워");
+    let rows = Harness::new(&llama).run(&packets(&[
+        chat(1, 100, "たろう", "草").frame(),
+        chat(2, 101, "はなこ", "草草草wwww").frame(),
+        chat(3, 102, "たろう", "草ありがとう").frame(),
+    ]));
+
+    assert_eq!(
+        translations(&rows),
+        [
+            ("草", Some("ㅋㅋㅋ")),
+            ("草草草wwww", Some("ㅋㅋㅋㅋㅋㅋㅋㅋㅋㅋㅋㅋ")),
+            ("草ありがとう", Some("ㅋㅋ 고마워")),
+        ]
+    );
+    assert_eq!(llama.completions().len(), 1);
+    assert_eq!(llama.prompted_lines(), ["草ありがとう"]);
 }
