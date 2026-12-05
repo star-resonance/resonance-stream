@@ -5,6 +5,12 @@
     "release_notes": "기본 번역 모델 (TranslateGemma)",
     "sha256": "7dc18e6bd8d3d7404f63e8996bb6d44bf35256a20406c1105e37c2424b96847d"
   },
+  "model_hy": {
+    "latest_version": "2.0.0",
+    "download_url": "https://huggingface.co/enjay27/Hy-MT3-Blue-Protocol-Translator-JA-KO/resolve/main/hy-mt3-1.8b-r2-blueprotocol-ja2ko-q4_k_m.gguf",
+    "release_notes": "번역 모델 교체 (Hy-MT3, 약 1.1GB)\n이전 모델은 이 버전에서 사용할 수 없음",
+    "sha256": "0e4cc3c2d8e2938178496bd19cb467f09f2b254f05c974208fe5fa187b4b8ce2"
+  },
   "dictionary": {
     "version": "1.0.8",
     "updated_at": "2026-10-07"
