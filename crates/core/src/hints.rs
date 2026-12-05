@@ -134,6 +134,15 @@ pub fn shipped_table() -> &'static HintTable {
 /// taken occurrence; quiet names are dropped; past `cap`, the longest (ties:
 /// leftmost) stay. The result is in order of first appearance.
 pub fn match_hints<'a>(line: &str, table: &'a HintTable) -> Vec<&'a HintEntry> {
+    match_hint_spans(line, table)
+        .into_iter()
+        .map(|(_, entry)| entry)
+        .collect()
+}
+
+/// [`match_hints`] with the start of each hint's first taken occurrence,
+/// in `char`s of the NFKC-normalised line.
+pub fn match_hint_spans<'a>(line: &str, table: &'a HintTable) -> Vec<(usize, &'a HintEntry)> {
     let text: Vec<char> = line.nfkc().collect();
     let mut found: Vec<(Reverse<usize>, usize, usize)> = Vec::new();
     for (n, entry) in table.entries.iter().enumerate() {
@@ -169,7 +178,10 @@ pub fn match_hints<'a>(line: &str, table: &'a HintTable) -> Vec<&'a HintEntry> {
         shown.truncate(table.cap);
     }
     shown.sort();
-    shown.into_iter().map(|(_, n)| &table.entries[n]).collect()
+    shown
+        .into_iter()
+        .map(|(s, n)| (s, &table.entries[n]))
+        .collect()
 }
 
 #[cfg(test)]
