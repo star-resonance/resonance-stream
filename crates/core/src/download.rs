@@ -397,6 +397,15 @@ pub fn is_newer_version(remote: &str, current: &str) -> bool {
     }
 }
 
+/// Does the installed model (its stored `current_model_version`) speak Hy-MT3's prompt, the only one
+/// this app sends? Models from 2.0.0 on are Hy-MT3; 1.x is TranslateGemma, which 0.6.x downloaded;
+/// `0.0.0` (none yet) and anything that is not a version do not (D-37). A leading `v` is accepted, as
+/// in [`is_newer_version`].
+pub fn model_speaks_hy_prompt(installed_version: &str) -> bool {
+    semver::Version::parse(installed_version.trim().trim_start_matches('v'))
+        .is_ok_and(|version| version.major >= 2)
+}
+
 /// A download of which only one may run at a time, and that can be cancelled: the app update. A
 /// retry started right after a cancel cannot share the `.part` file with the one winding down.
 #[derive(Debug, Default)]

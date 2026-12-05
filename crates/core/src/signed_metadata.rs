@@ -34,6 +34,9 @@ pub enum MetadataError {
     DictionaryDiffers { expected: String, found: String },
     /// The dictionary is the named one, but the app cannot read it as a dictionary.
     DictionaryUnreadable(String),
+    /// A signed file with no `model_hy` entry: its `model` is for apps that send TranslateGemma's
+    /// prompt (0.6.x), which this app cannot use (D-37).
+    NoModelForThisApp,
 }
 
 impl fmt::Display for MetadataError {
@@ -56,6 +59,9 @@ impl fmt::Display for MetadataError {
             ),
             Self::DictionaryUnreadable(why) => {
                 write!(f, "the dictionary matches its hash but is not a readable dictionary ({why})")
+            }
+            Self::NoModelForThisApp => {
+                write!(f, "the metadata names no model for this version of the app")
             }
         }
     }
@@ -87,7 +93,22 @@ pub fn verify_metadata(
             accepted: accepted_revision,
         });
     }
-    serde_json::from_value(value).map_err(|e| MetadataError::NotJson(e.to_string()))
+    pick_model_for_this_app(
+        serde_json::from_value(value).map_err(|e| MetadataError::NotJson(e.to_string()))?,
+    )
+}
+
+/// The model entry this app uses: `model_hy` becomes `model` (and `model_hy` is left `None`), so
+/// everything after verification -- the update check, the dialog, [`model_source`], the wizard --
+/// reads `model` as before. `model` itself is the entry for 0.6.2-0.6.6 (TranslateGemma), which
+/// cannot be prompted the way this app prompts, so without `model_hy` there is no model for it and
+/// the file is refused like any bad one (D-37).
+pub fn pick_model_for_this_app(mut metadata: GistMetadata) -> Result<GistMetadata, MetadataError> {
+    metadata.model = metadata
+        .model_hy
+        .take()
+        .ok_or(MetadataError::NoModelForThisApp)?;
+    Ok(metadata)
 }
 
 /// A whole publication the way the app takes it: the metadata, then the dictionary it names, which the
