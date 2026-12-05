@@ -11,6 +11,15 @@ pub const HINT_TABLE_SHA256: &str =
 pub const HINT_CASES_SHA256: &str =
     "c7412485ae940452fb0e9210cb406d27888f1aca3acde84837f0026f08a2fa2c";
 
+use std::cmp::Reverse;
+
+use unicode_normalization::UnicodeNormalization;
+
+/// The only hint table format this app reads; any other is refused.
+pub const HINT_TABLE_FORMAT: u64 = 1;
+/// The most hints one line gets (the contract's cap).
+pub const HINT_CAP: usize = 5;
+
 /// The hint table as shipped (resonance-lab `configs/hints/s4.json`).
 pub const HINT_TABLE_JSON: &str = include_str!("../data/s4.json");
 
@@ -46,15 +55,64 @@ impl HintTable {
     }
 
     /// Reads a hint table file (format 1), or says why it cannot.
-    pub fn parse(_json: &str) -> Result<Self, String> {
-        Err("not yet".to_string())
+    pub fn parse(json: &str) -> Result<Self, String> {
+        let file: serde_json::Value =
+            serde_json::from_str(json).map_err(|e| format!("not JSON: {e}"))?;
+        let format = file.get("format").and_then(|v| v.as_u64());
+        if format != Some(HINT_TABLE_FORMAT) {
+            return Err(format!(
+                "format {format:?}, this app reads {HINT_TABLE_FORMAT}"
+            ));
+        }
+        let cap = file.get("cap").and_then(|v| v.as_u64());
+        if cap != Some(HINT_CAP as u64) {
+            return Err(format!("cap {cap:?}, the contract says {HINT_CAP}"));
+        }
+        let list = file
+            .get("entries")
+            .and_then(|v| v.as_array())
+            .ok_or("no entries")?;
+        let mut entries: Vec<HintEntry> = Vec::with_capacity(list.len());
+        for (n, item) in list.iter().enumerate() {
+            let text = |field: &str| {
+                item.get(field)
+                    .and_then(|v| v.as_str())
+                    .ok_or(format!("entry {n}: no {field}"))
+            };
+            let (ja, ko, kind) = (text("ja")?, text("ko")?, text("kind")?);
+            let quiet = item
+                .get("quiet")
+                .and_then(|v| v.as_bool())
+                .ok_or(format!("entry {n}: no quiet"))?;
+            if !["official", "chat", "required"].contains(&kind) {
+                return Err(format!("entry {n} ({ja}): kind {kind:?}"));
+            }
+            if ja.chars().count() < 2 {
+                return Err(format!("entry {n} ({ja}): shorter than 2 characters"));
+            }
+            if ja.nfkc().collect::<String>() != ja {
+                return Err(format!("entry {n} ({ja}): not NFKC"));
+            }
+            if entries.iter().any(|e| e.ja == ja) {
+                return Err(format!("entry {n} ({ja}): listed twice"));
+            }
+            entries.push(HintEntry {
+                ja: ja.to_string(),
+                ko: ko.to_string(),
+                quiet,
+            });
+        }
+        Ok(Self::from_entries(entries, HINT_CAP))
     }
 }
 
 /// `json`'s table, or the empty table (no hints: every prompt is plain, the
 /// contract's fallback) with a warning that says why.
-pub fn load_or_empty(_json: &str) -> HintTable {
-    HintTable::default()
+pub fn load_or_empty(json: &str) -> HintTable {
+    HintTable::parse(json).unwrap_or_else(|why| {
+        log::warn!("glossary hint table refused ({why}): every prompt is plain");
+        HintTable::default()
+    })
 }
 
 lazy_static::lazy_static! {
@@ -68,8 +126,50 @@ pub fn shipped_table() -> &'static HintTable {
 
 /// The names of `table` found in `line`, as the hints of its prompt, in order
 /// of first appearance: lab's `glossary.match_hints`.
-pub fn match_hints<'a>(_line: &str, _table: &'a HintTable) -> Vec<&'a HintEntry> {
-    Vec::new()
+///
+/// The line is NFKC-normalised for matching only. Every occurrence of every
+/// name (overlapping ones too) is a candidate; candidates are taken longest
+/// first (in code points), then leftmost, then in table order, each only if
+/// none of its characters is taken yet. A name counts once, at its first
+/// taken occurrence; quiet names are dropped; past `cap`, the longest (ties:
+/// leftmost) stay. The result is in order of first appearance.
+pub fn match_hints<'a>(line: &str, table: &'a HintTable) -> Vec<&'a HintEntry> {
+    let text: Vec<char> = line.nfkc().collect();
+    let mut found: Vec<(Reverse<usize>, usize, usize)> = Vec::new();
+    for (n, entry) in table.entries.iter().enumerate() {
+        let key: Vec<char> = entry.ja.chars().collect();
+        if key.is_empty() || key.len() > text.len() {
+            continue;
+        }
+        for start in 0..=text.len() - key.len() {
+            if text[start..start + key.len()] == key[..] {
+                found.push((Reverse(key.len()), start, n));
+            }
+        }
+    }
+    found.sort();
+    let mut taken = vec![false; text.len()];
+    let mut first: Vec<Option<usize>> = vec![None; table.entries.len()];
+    for (Reverse(len), start, n) in found {
+        let span = start..start + len;
+        if taken[span.clone()].iter().any(|&t| t) {
+            continue;
+        }
+        taken[span].iter_mut().for_each(|t| *t = true);
+        first[n] = Some(first[n].map_or(start, |s| s.min(start)));
+    }
+    let mut shown: Vec<(usize, usize)> = first
+        .iter()
+        .enumerate()
+        .filter_map(|(n, start)| start.map(|s| (s, n)))
+        .filter(|&(_, n)| !table.entries[n].quiet)
+        .collect();
+    if shown.len() > table.cap {
+        shown.sort_by_key(|&(s, n)| (Reverse(table.entries[n].ja.chars().count()), s));
+        shown.truncate(table.cap);
+    }
+    shown.sort();
+    shown.into_iter().map(|(_, n)| &table.entries[n]).collect()
 }
 
 #[cfg(test)]
