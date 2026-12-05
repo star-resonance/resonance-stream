@@ -397,6 +397,15 @@ pub fn is_newer_version(remote: &str, current: &str) -> bool {
     }
 }
 
+/// Does the installed model (its stored `current_model_version`) speak Hy-MT3's prompt, the only one
+/// this app sends? Models from 2.0.0 on are Hy-MT3; 1.x is TranslateGemma, which 0.6.x downloaded;
+/// `0.0.0` (none yet) and anything that is not a version do not (D-38). A leading `v` is accepted, as
+/// in [`is_newer_version`].
+pub fn model_speaks_hy_prompt(installed_version: &str) -> bool {
+    semver::Version::parse(installed_version.trim().trim_start_matches('v'))
+        .is_ok_and(|version| version.major >= 2)
+}
+
 /// A download of which only one may run at a time, and that can be cancelled: the app update. A
 /// retry started right after a cancel cannot share the `.part` file with the one winding down.
 #[derive(Debug, Default)]
@@ -948,6 +957,25 @@ mod tests {
         assert!(is_newer_version("2026-09", "2026-08"));
         assert!(!is_newer_version("2026-09", "2026-09"));
         assert!(is_newer_version("model-b", ""));
+    }
+
+    #[test]
+    fn only_a_model_of_version_2_or_later_speaks_hys_prompt() {
+        // 1.x is TranslateGemma (what 0.6.x downloaded); 2.0.0 is the fine-tuned Hy-MT3-1.8B (D-38).
+        for (installed, speaks) in [
+            ("1.1.0", false),
+            ("1.99.0", false),
+            ("2.0.0", true),
+            ("2.0.1", true),
+            ("v2.0.0", true),
+            (" 2.0.0 ", true),
+            ("0.0.0", false), // never downloaded (the stored default)
+            ("", false),
+            ("garbage", false),
+            ("runbook-mock", false),
+        ] {
+            assert_eq!(model_speaks_hy_prompt(installed), speaks, "{installed:?}");
+        }
     }
 
     #[test]

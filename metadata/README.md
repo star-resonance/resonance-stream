@@ -10,6 +10,13 @@ them from anything an attacker could serve. See `docs/decisions.md` D-28.
 | `metadata.json` | the model (version, URL, SHA-256, notes) and the dictionary's version and date | Kade |
 | `custom_dict.json` | the custom dictionary: `{ "category": { "ja": "ko" } }` | Kade |
 
+The model has two entries in `metadata.json`, by the prompt the app sends (D-38):
+
+| key | read by | what |
+|---|---|---|
+| `model` | 0.6.2-0.6.6 (they drop keys they do not know) | TranslateGemma 1.1.0. **Frozen**: those copies prompt the model as Gemma, so this entry stays as it is while they are in use |
+| `model_hy` | the app from the version that sends Hy-MT3's prompt | the fine-tuned Hy-MT3-1.8B (2.0.0 and later). That app installs this entry and refuses a file without it; the workflow refuses a source without it |
+
 The published `metadata.json` also has a `revision` (the number in the tag `metadata-v<N>`) and the
 dictionary's `sha256`, both added when it is signed; never write them here.
 

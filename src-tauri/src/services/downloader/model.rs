@@ -96,10 +96,8 @@ pub async fn fetch_model(app: &AppHandle) -> Result<(), String> {
                     total_percent: 100,
                 },
             );
-            crate::config::modify_metadata(app, |metadata| {
-                metadata.current_model_version = version;
-                true
-            });
+            commit_model_version(app, &version);
+            start_translator_on_new_model(app, false);
             return Ok(());
         }
         inject_system_message(
@@ -142,7 +140,14 @@ pub async fn fetch_model(app: &AppHandle) -> Result<(), String> {
     })
     .await
     .map_err(|e| e.to_string())?;
-    if was_running {
+    if replaced.is_ok() {
+        // Stored before the translator comes back: it starts only for a model whose version says it
+        // speaks this app's prompt (`Services::start_translator`), so the old version would keep it off.
+        commit_model_version(app, &version);
+    }
+    if replaced.is_ok() {
+        start_translator_on_new_model(app, was_running);
+    } else if was_running {
         state.services.start_translator(app);
     }
     if let Err(e) = replaced {
@@ -173,11 +178,25 @@ pub async fn fetch_model(app: &AppHandle) -> Result<(), String> {
         },
     );
 
-    // 3. Commit the new version to metadata so the update checker knows we have it
+    Ok(())
+}
+
+/// After a model is in place and its version stored: the translator comes back if it was running,
+/// and starts if translation is on but it was held back for an older model (`Services::start_translator`
+/// says so; idempotent). The setup wizard has translation off until it finishes, which starts it.
+fn start_translator_on_new_model(app: &AppHandle, was_running: bool) {
+    if was_running || crate::config::current_config(app).use_translation {
+        app.state::<crate::AppState>()
+            .services
+            .start_translator(app);
+    }
+}
+
+/// Records the installed model's version, so the update checker knows we have it and the translator
+/// may start on it.
+fn commit_model_version(app: &AppHandle, version: &str) {
     crate::config::modify_metadata(app, |metadata| {
-        metadata.current_model_version = version;
+        metadata.current_model_version = version.to_string();
         true
     });
-
-    Ok(())
 }
