@@ -206,3 +206,53 @@ fn a_laughter_only_line_never_reaches_the_model() {
     assert_eq!(llama.completions().len(), 1);
     assert_eq!(llama.prompted_lines(), ["草ありがとう"]);
 }
+
+#[test]
+fn a_line_with_a_glossary_name_gets_the_hinted_prompt_and_one_without_the_plain() {
+    let llama = MockLlama::start();
+    llama
+        .content("오늘은 월광이랑 광휘로 가")
+        .content("오늘 어디 가?");
+    let rows = Harness::new(&llama).run(&packets(&[
+        chat(1, 100, "たろう", "今日は月影と光盾で行く").frame(),
+        chat(2, 101, "はなこ", "今日はどこ行く？").frame(),
+    ]));
+
+    assert_eq!(rows.len(), 2);
+    let prompts: Vec<String> = llama
+        .completions()
+        .iter()
+        .map(|r| r.json()["prompt"].as_str().unwrap().to_string())
+        .collect();
+    assert!(prompts[0].contains(
+        "Reference the following translations:\n月影 translates to 월광\n光盾 translates to 광휘\n\n"
+    ));
+    assert!(!prompts[1].contains("Reference the following translations:"));
+    assert!(prompts[1].contains("should only output"));
+    assert_eq!(
+        llama.prompted_lines(),
+        ["今日は月影と光盾で行く", "今日はどこ行く？"]
+    );
+}
+
+#[test]
+fn a_glossary_name_beside_a_shielded_term_is_hinted() {
+    let llama = MockLlama::start();
+    llama.content("[P0] 광휘의 축복 계열");
+    let mut harness = Harness::new(&llama);
+    harness.translator.dictionary =
+        Dictionary::from_json_str(r#"{"boss": {"銀なぽ": "은나포"}}"#).unwrap();
+
+    let rows = harness.run(&packets(&[chat(1, 100, "たろう", "銀なぽ光盾型").frame()]));
+
+    assert_eq!(llama.prompted_lines(), ["[P0]光盾型"]);
+    let prompt = llama.completions()[0].json()["prompt"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(prompt.contains("光盾型 translates to 광휘의 축복 계열\n\n"));
+    assert_eq!(
+        rows[0].translated.as_deref(),
+        Some("은나포 광휘의 축복 계열")
+    );
+}

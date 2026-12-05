@@ -170,6 +170,19 @@ fn the_prompt_and_the_request_the_model_gets() {
         )
     )
     .unwrap();
+    // Made-up lines from glossary names (MT3-6b): the hinted prompt.
+    for (what, line) in [
+        ("two names (case two)", "今日は月影と光盾で行く"),
+        ("a placeholder and a name", "[P0]と月影で行く"),
+        (
+            "six names, capped to five",
+            "月影とデバフとワールドレイド、光盾と機械化工場と迷妄の森",
+        ),
+        ("half-width katakana", "ﾅｯﾎﾟいた"),
+        ("the longest name hides a short one", "光盾型募集"),
+    ] {
+        writeln!(out, "--- prompt: {what} ---\n{}", translation_prompt(line)).unwrap();
+    }
     for text in ["あ", &"長い文".repeat(40)] {
         let request = completion_request(text);
         let mut request = request;

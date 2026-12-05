@@ -22,6 +22,8 @@ serde_json = "1"
 base64 = "0.23"
 minisign-verify = "0.3"
 sha2 = "0.11"
+# NFKC for glossary hint matching (hints.rs), as lab's unicodedata (docs/decisions.md)
+unicode-normalization = "0.1.25"
 ruzstd = "0.9.1"
 
 [dev-dependencies]
