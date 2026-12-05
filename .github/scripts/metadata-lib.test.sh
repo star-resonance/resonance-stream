@@ -48,7 +48,7 @@ eq  "empty last counts as 0"           "0|" "$(run metadata_revision_problem 1 '
 
 # --- metadata_source_problem: what metadata/metadata.json must look like (stdin) ---
 HASH=7dc18e6bd8d3d7404f63e8996bb6d44bf35256a20406c1105e37c2424b96847d
-HY_HASH=0e4cc3c2d8e2938178496bd19cb467f09f2b254f05c974208fe5fa187b4b8ce2
+HY_HASH=667a0a96f1707898e2ba6a341fd4c0735ce7424bb188f25098c91a42a4b5ff2b
 good_source() { jq -n --arg h "$HASH" --arg hy "$HY_HASH" '{model: {latest_version: "1.1.0", download_url: "https://huggingface.co/x/y.gguf", release_notes: "n", sha256: $h}, model_hy: {latest_version: "2.0.0", download_url: "https://huggingface.co/x/hy.gguf", release_notes: "n", sha256: $hy}, dictionary: {version: "1.0.6", updated_at: "2026-03-08"}}'; }
 check() { run metadata_source_problem <<<"$1"; }
 eq  "a good source has no problem" "0|" "$(check "$(good_source)")"
@@ -74,7 +74,7 @@ has "the model_hy version is named" "$res" "model_hy.latest_version"
 res=$(check "$(good_source | jq '.model_hy.download_url = "http://example.com/hy.gguf"')")
 eq  "a model_hy url that is not https refused" "1" "${res%%|*}"
 has "the model_hy url is named" "$res" "model_hy.download_url"
-res=$(check "$(good_source | jq '.model_hy.sha256 = "0E4CC3C2D8E2938178496BD19CB467F09F2B254F05C974208FE5FA187B4B8CE2"')")
+res=$(check "$(good_source | jq '.model_hy.sha256 = "667A0A96F1707898E2BA6A341FD4C0735CE7424BB188F25098C91A42A4B5FF2B"')")
 eq  "an upper-case model_hy hash refused (one spelling)" "1" "${res%%|*}"
 has "the model_hy hash is named" "$res" "model_hy.sha256"
 res=$(check "$(good_source | jq 'del(.dictionary.version)')")
