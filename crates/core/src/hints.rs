@@ -14,6 +14,64 @@ pub const HINT_CASES_SHA256: &str =
 /// The hint table as shipped (resonance-lab `configs/hints/s4.json`).
 pub const HINT_TABLE_JSON: &str = include_str!("../data/s4.json");
 
+/// One name of the table: its Japanese (NFKC), the Korean the prompt gives
+/// for it, and whether it is `quiet` (it covers its span in a line but is
+/// never shown as a hint). The file's `kind` is checked and not kept.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HintEntry {
+    pub ja: String,
+    pub ko: String,
+    pub quiet: bool,
+}
+
+/// The hint table: entries in file order (sorted by `ja` code point), which
+/// is the matcher's last tie-break, and the most hints one line gets.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct HintTable {
+    entries: Vec<HintEntry>,
+    cap: usize,
+}
+
+impl HintTable {
+    pub fn from_entries(entries: Vec<HintEntry>, cap: usize) -> Self {
+        Self { entries, cap }
+    }
+
+    pub fn entries(&self) -> &[HintEntry] {
+        &self.entries
+    }
+
+    pub fn cap(&self) -> usize {
+        self.cap
+    }
+
+    /// Reads a hint table file (format 1), or says why it cannot.
+    pub fn parse(_json: &str) -> Result<Self, String> {
+        Err("not yet".to_string())
+    }
+}
+
+/// `json`'s table, or the empty table (no hints: every prompt is plain, the
+/// contract's fallback) with a warning that says why.
+pub fn load_or_empty(_json: &str) -> HintTable {
+    HintTable::default()
+}
+
+lazy_static::lazy_static! {
+    static ref SHIPPED: HintTable = load_or_empty(HINT_TABLE_JSON);
+}
+
+/// The compiled-in table, read once (empty if it fails its checks).
+pub fn shipped_table() -> &'static HintTable {
+    &SHIPPED
+}
+
+/// The names of `table` found in `line`, as the hints of its prompt, in order
+/// of first appearance: lab's `glossary.match_hints`.
+pub fn match_hints<'a>(_line: &str, _table: &'a HintTable) -> Vec<&'a HintEntry> {
+    Vec::new()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -51,6 +109,291 @@ mod tests {
                 "{name}: sha256 {actual}, the contract pins {pinned}. Copy both files from \
                  resonance-lab configs/hints/ unchanged and update both constants together."
             );
+        }
+    }
+
+    // --- The matcher: lab's tests/test_glossary.py, ported ---
+
+    /// Made-up names in the shapes of the shipped glossary, the Korean made
+    /// up too (lab's HINT_TERMS / HINT_REQUIRED, expanded as lab expands them:
+    /// an unconfirmed name is quiet).
+    fn made_up_table() -> HintTable {
+        let e = |ja: &str, ko: &str, quiet: bool| HintEntry {
+            ja: ja.to_string(),
+            ko: ko.to_string(),
+            quiet,
+        };
+        HintTable::from_entries(
+            vec![
+                e("星詠型", "별읽기 계열", false),
+                e("星詠", "별읽기", false),
+                e("ホシヨミ", "별읽기", false),
+                e("ほしよみ", "별읽기", false),
+                e("蝕・月塔の遺跡", "침식・달탑 유적", false),
+                e("月塔", "달탑", false),
+                e("月塔の遺跡", "달탑 유적", false),
+                e("蝕・ルナの夢領域", "침식・루나의 꿈", true),
+                e("ルナの夢領域", "침식・루나의 꿈", true),
+                e("カニグモ", "게거미", false),
+                e("ルナ", "루나", false),
+                e("金ポコ", "포코・금빛", false),
+                e("ポコ", "포코", false),
+            ],
+            5,
+        )
+    }
+
+    fn hints(line: &str, table: &HintTable) -> Vec<(String, String)> {
+        match_hints(line, table)
+            .into_iter()
+            .map(|h| (h.ja.clone(), h.ko.clone()))
+            .collect()
+    }
+
+    fn pairs(list: &[(&str, &str)]) -> Vec<(String, String)> {
+        list.iter()
+            .map(|(ja, ko)| (ja.to_string(), ko.to_string()))
+            .collect()
+    }
+
+    #[test]
+    fn each_japanese_form_hints_the_korean_of_its_own_register() {
+        let t = made_up_table();
+        assert_eq!(hints("星詠型どこ", &t), pairs(&[("星詠型", "별읽기 계열")]));
+        assert_eq!(hints("星詠どこ", &t), pairs(&[("星詠", "별읽기")]));
+        assert_eq!(hints("カニグモ行く", &t), pairs(&[("カニグモ", "게거미")]));
+        assert_eq!(hints("ポコいる", &t), pairs(&[("ポコ", "포코")]));
+    }
+
+    #[test]
+    fn the_longest_name_wins_over_the_shorter_one_inside_it() {
+        let t = made_up_table();
+        assert_eq!(
+            hints("蝕・月塔の遺跡いく", &t),
+            pairs(&[("蝕・月塔の遺跡", "침식・달탑 유적")])
+        );
+        assert_eq!(
+            hints("月塔の遺跡いく", &t),
+            pairs(&[("月塔の遺跡", "달탑 유적")])
+        );
+        assert_eq!(
+            hints("金ポコとポコ", &t),
+            pairs(&[("金ポコ", "포코・금빛"), ("ポコ", "포코")])
+        );
+    }
+
+    #[test]
+    fn a_name_twice_in_a_line_is_one_hint() {
+        assert_eq!(
+            hints("星詠と星詠", &made_up_table()),
+            pairs(&[("星詠", "별읽기")])
+        );
+    }
+
+    #[test]
+    fn on_equal_length_the_leftmost_name_wins_and_names_never_overlap() {
+        let e = |ja: &str, ko: &str| HintEntry {
+            ja: ja.to_string(),
+            ko: ko.to_string(),
+            quiet: false,
+        };
+        // Table order puts イウ first: position, not table order, decides.
+        let t = HintTable::from_entries(vec![e("イウ", "나"), e("アイ", "가")], 5);
+        assert_eq!(hints("アイウ", &t), pairs(&[("アイ", "가")]));
+        assert_eq!(
+            hints("イウアイ", &t),
+            pairs(&[("イウ", "나"), ("アイ", "가")])
+        );
+    }
+
+    #[test]
+    fn overlapping_occurrences_of_one_name_count_once() {
+        let t = HintTable::from_entries(
+            vec![HintEntry {
+                ja: "ポッポ".to_string(),
+                ko: "뽀뽀".to_string(),
+                quiet: false,
+            }],
+            5,
+        );
+        assert_eq!(hints("ポッポッポ", &t), pairs(&[("ポッポ", "뽀뽀")]));
+    }
+
+    #[test]
+    fn a_quiet_name_covers_its_span_and_is_never_shown() {
+        let t = made_up_table();
+        // Unconfirmed: no hint, and its ルナ is not hinted either.
+        assert_eq!(hints("ルナの夢領域いく", &t), pairs(&[]));
+        assert_eq!(hints("ルナいる", &t), pairs(&[("ルナ", "루나")]));
+        assert_eq!(hints("ルナの夢領域とポコ", &t), pairs(&[("ポコ", "포코")]));
+    }
+
+    #[test]
+    fn halfwidth_katakana_matches_and_the_hint_shows_the_normalised_form() {
+        assert_eq!(
+            hints("ﾎｼﾖﾐ募集", &made_up_table()),
+            pairs(&[("ホシヨミ", "별읽기")])
+        );
+    }
+
+    #[test]
+    fn a_line_without_a_name_has_no_hints() {
+        assert!(match_hints("こんばんは", &made_up_table()).is_empty());
+        assert!(match_hints("", &made_up_table()).is_empty());
+    }
+
+    #[test]
+    fn the_cap_keeps_the_longest_names_and_lists_them_in_line_order() {
+        let names = [
+            ("アカ", "가"),
+            ("イイイ", "나"),
+            ("ウウウウ", "다"),
+            ("エエエエエ", "라"),
+            ("オオオオオオ", "마"),
+            ("カカカカカカカ", "바"),
+        ];
+        let entries: Vec<HintEntry> = names
+            .iter()
+            .map(|(ja, ko)| HintEntry {
+                ja: ja.to_string(),
+                ko: ko.to_string(),
+                quiet: false,
+            })
+            .collect();
+        let line = "カカカカカカカ アカ オオオオオオ イイイ エエエエエ ウウウウ";
+        let five = HintTable::from_entries(entries.clone(), 5);
+        assert_eq!(
+            hints(line, &five),
+            pairs(&[
+                ("カカカカカカカ", "바"),
+                ("オオオオオオ", "마"),
+                ("イイイ", "나"),
+                ("エエエエエ", "라"),
+                ("ウウウウ", "다"),
+            ])
+        );
+        let two = HintTable::from_entries(entries, 2);
+        assert_eq!(
+            hints(line, &two),
+            pairs(&[("カカカカカカカ", "바"), ("オオオオオオ", "마")])
+        );
+        // A pure function of the line and the table.
+        assert_eq!(hints(line, &five), hints(line, &five));
+    }
+
+    // --- The loader ---
+
+    fn shipped() -> HintTable {
+        HintTable::parse(HINT_TABLE_JSON).expect("the shipped table parses")
+    }
+
+    #[test]
+    fn the_shipped_table_is_94_names_80_shown_14_quiet_with_cap_5() {
+        let t = shipped();
+        assert_eq!(t.entries().len(), 94);
+        assert_eq!(t.entries().iter().filter(|e| !e.quiet).count(), 80);
+        assert_eq!(t.entries().iter().filter(|e| e.quiet).count(), 14);
+        assert_eq!(t.cap(), 5);
+        // What the translator uses is this table, not the empty fallback.
+        assert_eq!(shipped_table(), &t);
+    }
+
+    #[test]
+    fn the_shipped_keys_are_sorted_unique_nfkc_and_two_characters_or_more() {
+        use unicode_normalization::UnicodeNormalization;
+        let t = shipped();
+        let keys: Vec<&str> = t.entries().iter().map(|e| e.ja.as_str()).collect();
+        let mut sorted = keys.clone();
+        sorted.sort();
+        sorted.dedup();
+        assert_eq!(keys, sorted, "sorted by code point, each once");
+        for key in keys {
+            assert!(key.chars().count() >= 2, "{key}");
+            assert_eq!(key.nfkc().collect::<String>(), key, "{key}");
+        }
+    }
+
+    /// A placeholder `[Pn]` is ASCII in the masked line: a key holding none of
+    /// its characters cannot match across one. No key or Korean holds a Hy
+    /// token either, so a hint cannot bring one into the prompt.
+    #[test]
+    fn no_hint_key_can_span_a_placeholder() {
+        for e in shipped().entries() {
+            for bad in ["[", "]", "P", "<｜", "｜>"] {
+                assert!(!e.ja.contains(bad), "{:?} holds {bad:?}", e.ja);
+                assert!(!e.ko.contains("<｜"), "{:?} holds a Hy token", e.ko);
+            }
+        }
+    }
+
+    fn table_json(format: u32, cap: u32, entries: &str) -> String {
+        format!(r#"{{"format": {format}, "cap": {cap}, "entries": [{entries}]}}"#)
+    }
+
+    const GOOD: &str = r#"{"ja": "ポコ", "ko": "포코", "kind": "required", "quiet": false}"#;
+
+    #[test]
+    fn a_good_made_up_file_parses() {
+        let t = HintTable::parse(&table_json(1, 5, GOOD)).expect("parses");
+        assert_eq!(
+            t.entries(),
+            &[HintEntry {
+                ja: "ポコ".to_string(),
+                ko: "포코".to_string(),
+                quiet: false
+            }]
+        );
+        assert_eq!(load_or_empty(&table_json(1, 5, GOOD)), t);
+    }
+
+    #[test]
+    fn a_broken_file_is_refused_and_loads_as_the_empty_table() {
+        let other = r#"{"ja": "ルナ", "ko": "루나", "kind": "official", "quiet": true}"#;
+        let broken = [
+            ("format 2", table_json(2, 5, GOOD)),
+            ("cap 4", table_json(1, 4, GOOD)),
+            (
+                "a duplicate key",
+                table_json(1, 5, &format!("{GOOD}, {GOOD}")),
+            ),
+            (
+                "a missing field",
+                table_json(
+                    1,
+                    5,
+                    r#"{"ja": "ポコ", "kind": "required", "quiet": false}"#,
+                ),
+            ),
+            (
+                "a one-character key",
+                table_json(
+                    1,
+                    5,
+                    r#"{"ja": "ポ", "ko": "포", "kind": "required", "quiet": false}"#,
+                ),
+            ),
+            (
+                "a bad kind",
+                table_json(
+                    1,
+                    5,
+                    r#"{"ja": "ポコ", "ko": "포코", "kind": "offical", "quiet": false}"#,
+                ),
+            ),
+            (
+                "a key that is not NFKC",
+                table_json(
+                    1,
+                    5,
+                    r#"{"ja": "ﾎﾟｺ", "ko": "포코", "kind": "chat", "quiet": false}"#,
+                ),
+            ),
+            ("not JSON", "{".to_string()),
+        ];
+        assert!(HintTable::parse(&table_json(1, 5, &format!("{GOOD}, {other}"))).is_ok());
+        for (why, json) in broken {
+            assert!(HintTable::parse(&json).is_err(), "{why}");
+            assert_eq!(load_or_empty(&json), HintTable::default(), "{why}");
         }
     }
 }
