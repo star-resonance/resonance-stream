@@ -77,5 +77,5 @@ fn the_current_app_reads_the_same_published_file_with_model_hy() {
     let text = published(4, &"c".repeat(64));
     let current: resonance_types::GistMetadata = serde_json::from_str(&text).unwrap();
     assert_eq!(current.model.latest_version, "1.1.0");
-    assert_eq!(current.model_hy.unwrap().latest_version, "2.0.0");
+    assert_eq!(current.model_hy.unwrap().latest_version, "2.1.0");
 }

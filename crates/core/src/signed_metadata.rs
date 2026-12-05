@@ -684,7 +684,7 @@ mod tests {
             "7dc18e6bd8d3d7404f63e8996bb6d44bf35256a20406c1105e37c2424b96847d"
         );
 
-        // `model_hy` is what this app reads: the fine-tuned Hy-MT3-1.8B (MT3-3b's r2).
+        // `model_hy` is what this app reads: the fine-tuned Hy-MT3-1.8B (MT3-3c's r3).
         let hy = metadata
             .model_hy
             .as_ref()
@@ -694,9 +694,15 @@ mod tests {
             hy.download_url.starts_with("https://")
                 && hy
                     .download_url
-                    .ends_with("/hy-mt3-1.8b-r2-blueprotocol-ja2ko-q4_k_m.gguf"),
+                    .ends_with("/hy-mt3-1.8b-r3-blueprotocol-ja2ko-q4_k_m.gguf"),
             "{}",
             hy.download_url
+        );
+        // Pinned, so the next model swap is a visible edit of this test (MT3-8b, D-38).
+        assert_eq!(hy.latest_version, "2.1.0");
+        assert_eq!(
+            hy.sha256,
+            "667a0a96f1707898e2ba6a341fd4c0735ce7424bb188f25098c91a42a4b5ff2b"
         );
         assert_eq!(hy.sha256.len(), 64, "a SHA-256 in hex");
         assert!(hy
