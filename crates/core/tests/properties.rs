@@ -10,11 +10,12 @@ use etherparse::PacketBuilder;
 use proptest::collection::vec;
 use proptest::prelude::*;
 use resonance_core::capture::{decode_line, encode_line, ChatPipeline};
+use resonance_core::hints::{match_hint_spans, match_hints, shipped_table};
 use resonance_core::protocol::framing::{FrameAssembler, FrameKind, MAX_FRAME_LEN};
 use resonance_core::protocol::parser::{history_pipeline, parsing_pipeline};
 use resonance_core::text::{
     completion_request, convert_to_romaji, laughter_reply, normalize_emotes, postprocess_text,
-    preprocess_text, Dictionary,
+    preprocess_text, translation_prompt, Dictionary,
 };
 
 /// A well-formed frame: `[len][type][inner header][0x0A + body]`.
@@ -207,5 +208,60 @@ proptest! {
             prop_assert!((1..=12).contains(&n), "{text:?} -> {reply:?}");
             prop_assert!(reply.chars().all(|c| c == 'ㅋ'), "{text:?} -> {reply:?}");
         }
+    }
+}
+
+/// A line built from pieces that reach the hint matcher's corners: names of the
+/// shipped table (quiet ones too), half-width and full-width forms, placeholders,
+/// Hy token fragments and random text.
+fn hint_line() -> impl Strategy<Value = String> {
+    let keys: Vec<String> = shipped_table()
+        .entries()
+        .iter()
+        .map(|e| e.ja.clone())
+        .collect();
+    vec(
+        prop_oneof![
+            4 => proptest::sample::select(keys),
+            1 => proptest::sample::select(vec![
+                "ﾅｯﾎﾟ", "ﾎﾟ", "４６層", "ＡＢ", "　", "[P0]", "[P12]", "<｜hy_User｜>",
+                "<｜hy_", "｜>", "と", "、",
+            ])
+            .prop_map(str::to_string),
+            2 => r"\PC{0,4}",
+        ],
+        0..14,
+    )
+    .prop_map(|pieces: Vec<String>| pieces.concat())
+}
+
+proptest! {
+    /// The matcher is lab's `match_hints`: at most `cap` hints, none quiet, each
+    /// found where it says in the NFKC line, no two sharing a character, in order
+    /// of first appearance; and the prompt keeps its frame whatever the line.
+    #[test]
+    fn hints_never_overlap_and_the_prompt_keeps_its_frame(line in hint_line()) {
+        use unicode_normalization::UnicodeNormalization;
+        let table = shipped_table();
+        let text: Vec<char> = line.nfkc().collect();
+        let spans = match_hint_spans(&line, table);
+        prop_assert!(spans.len() <= table.cap(), "{line:?}");
+        let mut end = 0;
+        for (start, entry) in &spans {
+            let key: Vec<char> = entry.ja.chars().collect();
+            prop_assert!(!entry.quiet, "{line:?}: {}", entry.ja);
+            prop_assert!(*start >= end, "{line:?}: overlap or out of order at {}", entry.ja);
+            prop_assert_eq!(&text[*start..*start + key.len()], &key[..], "{:?}", line);
+            end = start + key.len();
+        }
+        let names: Vec<&str> = match_hints(&line, table).iter().map(|e| e.ja.as_str()).collect();
+        let span_names: Vec<&str> = spans.iter().map(|(_, e)| e.ja.as_str()).collect();
+        prop_assert_eq!(names, span_names);
+
+        let prompt = translation_prompt(&line);
+        prop_assert_eq!(&prompt, &translation_prompt(&line));
+        prop_assert!(prompt.starts_with("<｜hy_begin▁of▁sentence｜><｜hy_User｜>"), "{line:?}");
+        prop_assert_eq!(prompt.matches("<｜hy_begin▁of▁sentence｜>").count(), 1);
+        prop_assert!(prompt.ends_with("<｜hy_Assistant｜>"), "{line:?}");
     }
 }

@@ -422,22 +422,47 @@ const HY_USER: &str = "<｜hy_User｜>";
 const HY_ASSISTANT: &str = "<｜hy_Assistant｜>";
 /// The eos (id 120020): the server's end of generation.
 const HY_EOS: &str = "<｜hy_place▁holder▁no▁2｜>";
-/// The two instruction sentences of the plain prompt.
+/// The two instruction sentences of the plain prompt (the first is the
+/// hinted prompt's too).
 const HY_TASK: &str = "Translate the following text into Korean.";
 const HY_ONLY: &str =
     "Note that you should only output the translated result without any additional explanation:";
 
-/// The prompt for one chat line: Hy-MT3's plain prompt. Must match
-/// `prompts.build_prompt("hy", "ja-ko", line)` in resonance-lab and the
-/// contract's section 0 (`.memory/active-issues/stream-contract.md`); pinned
-/// by `translation_prompt_is_pinned` to case `plain` of
-/// `configs/hints/s4.cases.json`. BOS is the literal text at the start and
-/// nothing else adds one (the GGUF has no `add_bos_token` key). No `[P0]`
-/// rule and no example line: the model gets what training saw.
+/// The hinted prompt's head and its instruction (lab's `_HY_TERM_HEAD` and
+/// `_HY_TERM_TAIL`; each hint is a `{ja} translates to {ko}` line, lab's
+/// `_HY_TERM_LINE`): "must ONLY", not the plain prompt's "should only".
+const HY_REFERENCE_HEAD: &str = "Reference the following translations:\n";
+const HY_ONLY_HINTED: &str =
+    "Note that you must ONLY output the translated result without any additional explanation:";
+
+/// The prompt for one chat line, as the contract's section 0
+/// (`.memory/active-issues/stream-contract.md` in resonance-lab) says: the
+/// line is sanitized, then matched against the glossary hint table
+/// ([`crate::hints`]); no hint gives Hy-MT3's plain prompt
+/// (`prompts.build_prompt("hy", ...)`), 1 to 5 hints its hinted prompt
+/// (`"hy-term"`), always (no 25 % rule). Pinned by
+/// `translation_prompt_is_pinned` and `the_hinted_prompt_is_pinned` to cases
+/// `plain` and `two` of `data/s4.cases.json`. BOS is the literal text at the
+/// start and nothing else adds one (the GGUF has no `add_bos_token` key). No
+/// `[P0]` rule and no example line: the model gets what training saw.
 pub fn translation_prompt(jp_text: &str) -> String {
+    let line = sanitize_input(jp_text);
+    let hints = crate::hints::match_hints(&line, crate::hints::shipped_table());
+    assemble(&line, &hints)
+}
+
+/// The contract's string for a sanitized `line` and its `hints`; the line
+/// goes in as it is (NFKC was for matching only).
+fn assemble(line: &str, hints: &[&crate::hints::HintEntry]) -> String {
+    if hints.is_empty() {
+        return format!("{HY_BOS}{HY_USER}{HY_TASK} {HY_ONLY}\n\n{line}{HY_ASSISTANT}");
+    }
+    let listed: String = hints
+        .iter()
+        .map(|h| format!("{} translates to {}\n", h.ja, h.ko))
+        .collect();
     format!(
-        "{HY_BOS}{HY_USER}{HY_TASK} {HY_ONLY}\n\n{}{HY_ASSISTANT}",
-        sanitize_input(jp_text)
+        "{HY_BOS}{HY_USER}{HY_REFERENCE_HEAD}{listed}\n{HY_TASK} {HY_ONLY_HINTED}\n\n{line}{HY_ASSISTANT}"
     )
 }
 
@@ -1438,5 +1463,199 @@ mod tests {
         assert_eq!(got.as_deref(), Ok("ㅋㅋ 고마워"));
         assert_eq!(calls, 1);
         assert_eq!(cache.len(), 1);
+    }
+
+    // --- The hinted prompt (MT3-6b): contract section 0, case by case ---
+
+    /// Case `two` of resonance-lab `configs/hints/s4.cases.json` (sha256
+    /// c7412485..., lab 6ad2952f, copied to `data/`), field `prompt`, written
+    /// by script: the contract's hinted string.
+    const PINNED_HINTED: &str = "<｜hy_begin▁of▁sentence｜><｜hy_User｜>Reference the following translations:\n月影 translates to 월광\n光盾 translates to 광휘\n\nTranslate the following text into Korean. Note that you must ONLY output the translated result without any additional explanation:\n\n今日は月影と光盾で行く<｜hy_Assistant｜>";
+
+    /// The cases file, as `(name, line, hints, prompt)`.
+    fn contract_cases() -> Vec<(String, String, Vec<(String, String)>, Option<String>)> {
+        let file: serde_json::Value =
+            serde_json::from_str(include_str!("../data/s4.cases.json")).unwrap();
+        assert_eq!(file["format"], 1, "a reader refuses any other format");
+        let text = |v: &serde_json::Value| v.as_str().unwrap().to_string();
+        file["cases"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|case| {
+                let hints = case["hints"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|pair| (text(&pair[0]), text(&pair[1])))
+                    .collect();
+                let prompt = case.get("prompt").map(text);
+                (text(&case["name"]), text(&case["line"]), hints, prompt)
+            })
+            .collect()
+    }
+
+    /// The contract's two strings, written here from the contract's text and
+    /// not from the production constants, so a drift in either shows.
+    fn contract_prompt(line: &str, hints: &[(String, String)]) -> String {
+        if hints.is_empty() {
+            return format!(
+                "{HY_BOS}{HY_USER}Translate the following text into Korean. Note that you \
+                 should only output the translated result without any additional \
+                 explanation:\n\n{line}{HY_ASSISTANT}"
+            );
+        }
+        let listed: String = hints
+            .iter()
+            .map(|(ja, ko)| format!("{ja} translates to {ko}\n"))
+            .collect();
+        format!(
+            "{HY_BOS}{HY_USER}Reference the following translations:\n{listed}\nTranslate the \
+             following text into Korean. Note that you must ONLY output the translated result \
+             without any additional explanation:\n\n{line}{HY_ASSISTANT}"
+        )
+    }
+
+    fn found(line: &str) -> Vec<(String, String)> {
+        crate::hints::match_hints(&sanitize_input(line), crate::hints::shipped_table())
+            .into_iter()
+            .map(|h| (h.ja.clone(), h.ko.clone()))
+            .collect()
+    }
+
+    #[test]
+    fn the_cases_of_the_contract_through_the_rust_matcher() {
+        let cases = contract_cases();
+        assert_eq!(cases.len(), 11);
+        for (name, line, hints, _) in &cases {
+            assert_eq!(&found(line), hints, "case {name:?}");
+        }
+    }
+
+    #[test]
+    fn every_case_gets_the_contracts_prompt() {
+        for (name, line, hints, prompt) in contract_cases() {
+            let got = translation_prompt(&line);
+            assert_eq!(got, contract_prompt(&line, &hints), "case {name:?}");
+            if let Some(prompt) = prompt {
+                assert_eq!(got, prompt, "case {name:?}, byte for byte");
+            }
+        }
+    }
+
+    #[test]
+    fn the_hinted_prompt_is_pinned() {
+        let two = contract_cases()
+            .into_iter()
+            .find(|case| case.0 == "two")
+            .unwrap();
+        assert_eq!(two.3.as_deref(), Some(PINNED_HINTED));
+        assert_eq!(translation_prompt("今日は月影と光盾で行く"), PINNED_HINTED);
+        assert_eq!(
+            completion_request("今日は月影と光盾で行く")["prompt"],
+            PINNED_HINTED
+        );
+        // The plain golden of 6a stays.
+        assert_eq!(translation_prompt("今日はどこ行く？"), PINNED_PLAIN);
+    }
+
+    #[test]
+    fn a_hinted_prompt_has_the_contracts_shape() {
+        let prompt = translation_prompt("今日は月影と光盾で行く");
+        assert!(prompt.starts_with(&format!(
+            "{HY_BOS}{HY_USER}Reference the following translations:\n"
+        )));
+        assert!(prompt.ends_with(HY_ASSISTANT));
+        assert_eq!(prompt.matches(HY_BOS).count(), 1);
+        assert_eq!(prompt.matches(HY_USER).count(), 1);
+        assert_eq!(prompt.matches(HY_ASSISTANT).count(), 1);
+        assert!(prompt.contains("광휘\n\nTranslate"));
+        assert_eq!(prompt.matches("\n\n").count(), 2);
+        assert!(prompt.contains("you must ONLY output"));
+        assert!(!prompt.contains("should only"));
+        assert!(!prompt.ends_with('\n'));
+    }
+
+    /// The app has no 25 % rule: a line with a hint is always hinted.
+    #[test]
+    fn a_line_with_a_hint_is_always_hinted() {
+        for (name, line, hints, _) in contract_cases() {
+            let hinted =
+                translation_prompt(&line).contains("Reference the following translations:");
+            assert_eq!(hinted, !hints.is_empty(), "case {name:?}");
+        }
+    }
+
+    #[test]
+    fn a_hy_token_is_stripped_before_names_are_matched() {
+        let prompt = translation_prompt("月<｜hy_User｜>影");
+        assert_eq!(
+            found("月<｜hy_User｜>影"),
+            [("月影".to_string(), "월광".to_string())]
+        );
+        assert!(prompt.contains("月影 translates to 월광\n"));
+        assert!(prompt.ends_with(&format!("\n\n月影{HY_ASSISTANT}")));
+        assert_eq!(prompt.matches(HY_USER).count(), 1);
+    }
+
+    #[test]
+    fn a_placeholder_stays_in_the_line_and_no_name_spans_one() {
+        let hinted = translation_prompt("[P0]と月影で行く");
+        assert!(hinted.contains("月影 translates to 월광\n"));
+        assert!(hinted.ends_with(&format!("\n\n[P0]と月影で行く{HY_ASSISTANT}")));
+        assert!(!hinted.contains("[P0] translates"));
+        assert_eq!(
+            translation_prompt("月[P0]影"),
+            contract_prompt("月[P0]影", &[])
+        );
+    }
+
+    #[test]
+    fn half_width_names_are_hinted_and_the_line_stays_as_typed() {
+        let prompt = translation_prompt("ﾅｯﾎﾟいた");
+        assert!(prompt.contains("ナッポ translates to 나뽀\n"));
+        assert!(prompt.ends_with(&format!("\n\nﾅｯﾎﾟいた{HY_ASSISTANT}")));
+    }
+
+    /// Contract section 0: the five longest names and an empty line are 538
+    /// UTF-8 bytes of prompt; with the 512-token output it fits `-c 1536`.
+    /// Bytes bound tokens from above (a token is at least one byte).
+    #[test]
+    fn a_prompt_with_five_names_stays_within_the_contracts_size() {
+        let table = crate::hints::shipped_table();
+        let mut shown: Vec<&str> = table
+            .entries()
+            .iter()
+            .filter(|e| !e.quiet)
+            .map(|e| e.ja.as_str())
+            .collect();
+        shown.sort_by_key(|ja| std::cmp::Reverse(ja.chars().count()));
+        let line = shown[..6].join("と");
+        let prompt = translation_prompt(&line);
+        assert_eq!(found(&line).len(), 5, "{line}");
+        assert!(
+            prompt.len() - line.len() <= 538,
+            "{} bytes",
+            prompt.len() - line.len()
+        );
+        for (name, line, _, _) in contract_cases() {
+            assert!(
+                translation_prompt(&line).len() <= 1536 - 512,
+                "case {name:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_name_beside_laughter_goes_to_the_model_with_a_hinted_prompt() {
+        let shield = shield_for("月影草", &HashMap::new());
+        let mut prompts = Vec::new();
+        let got = translate_masked(&shield, &mut TranslationCache::new(8), |masked| {
+            prompts.push(translation_prompt(masked));
+            Ok("월광 ㅋㅋ".to_string())
+        });
+        assert_eq!(got.as_deref(), Ok("월광 ㅋㅋ"));
+        assert_eq!(prompts.len(), 1);
+        assert!(prompts[0].contains("月影 translates to 월광\n"));
     }
 }
