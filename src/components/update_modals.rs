@@ -292,7 +292,7 @@ pub fn ModelUpdateModal() -> impl IntoView {
                                             </button>
                                             <button class="btn btn-info"
                                                 on:click=move |_| start_model_update()>
-                                                "다운로드 시작 (약 2.4GB)"
+                                                "다운로드 시작 (약 1.1GB)"
                                             </button>
                                         </div>
                                     </div>
