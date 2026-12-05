@@ -376,7 +376,8 @@ fn laughter_weight(c: char) -> Option<usize> {
 /// its laughter characters, at least 1 and at most [`LAUGHTER_REPLY_CAP`].
 /// Laughter-only means at least one laughter character and nothing else but
 /// non-alphanumeric characters (spaces, punctuation, brackets, emoji), judged
-/// after [`sanitize_input`] on the line the model would get. A digit, a kana,
+/// after `sanitize_input` on the line the model would get (the masked line:
+/// shielded brackets such as `（笑）` are placeholders there, so they go to the model). A digit, a kana,
 /// another kanji, a Hangul syllable or a letter (so a `[P0]` placeholder too)
 /// sends the line to the model. Hy-MT3 r2 runs to the output limit on such
 /// lines (MT3-3b, tasks#76); lines with words were not seen to.
@@ -1409,6 +1410,20 @@ mod tests {
         // Neither read (the stale entry did not win) nor written.
         assert_eq!(cache.len(), 1);
         assert_eq!(cache.get("草").as_deref(), Some("stale"));
+    }
+
+    #[test]
+    fn shielded_brackets_around_laughter_go_to_the_model() {
+        // The rule judges the masked line: `（笑）` is `[P0]笑[P1]` there.
+        let shield = shield_for("（笑）", &HashMap::new());
+        assert_eq!(laughter_reply(&shield.masked_text), None);
+        let mut calls = 0;
+        let got = translate_masked(&shield, &mut TranslationCache::new(8), |_| {
+            calls += 1;
+            Ok("[P0]ㅋㅋ[P1]".to_string())
+        });
+        assert_eq!(got.as_deref(), Ok("（ㅋㅋ）"));
+        assert_eq!(calls, 1);
     }
 
     #[test]
