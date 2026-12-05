@@ -12,6 +12,7 @@ crates/core/           resonance-core — pure logic, tested on any OS
   src/protocol/         port 5003: stream framing (framing.rs) + protobuf-style decoding; rpc_return.rs: the ChitChat Return (call_id, cd_end_time, err_code)
   src/capture/          ChatPipeline: raw IPv4/TCP bytes → dedup/blocked ChatMessages
   src/text.rs           translation pre/post-processing, Dictionary, emotes, romaji
+  src/hints.rs          glossary hints: data/s4.json (lab's table, sha256 pinned) + match_hints, lab's port; text.rs builds the prompt
   src/history.rs        ChatHistory (backend chat log) + load_recent (daily chat_logs reload)
   src/flow.rs           a chat line from capture to translation: dispatch + job behind a Sink (app and llama harness run it)
   src/workers.rs        worker decisions: translator on/off/restart, stale jobs, port
