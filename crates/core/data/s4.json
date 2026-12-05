@@ -1,0 +1,572 @@
+{
+ "format": 1,
+ "glossary_season": "S4",
+ "glossary_doc_version": "2.4.0",
+ "cap": 5,
+ "entries": [
+  {
+   "ja": "いさき",
+   "ko": "심판",
+   "kind": "chat",
+   "quiet": false
+  },
+  {
+   "ja": "きょうそう",
+   "ko": "협주",
+   "kind": "chat",
+   "quiet": false
+  },
+  {
+   "ja": "アステリア平原",
+   "ko": "아스테리아 평원",
+   "kind": "required",
+   "quiet": false
+  },
+  {
+   "ja": "アルーナ",
+   "ko": "아이로나",
+   "kind": "required",
+   "quiet": false
+  },
+  {
+   "ja": "アンコール",
+   "ko": "앵콜",
+   "kind": "required",
+   "quiet": false
+  },
+  {
+   "ja": "イサキ",
+   "ko": "심판",
+   "kind": "chat",
+   "quiet": false
+  },
+  {
+   "ja": "ウリボ",
+   "ko": "우리보",
+   "kind": "required",
+   "quiet": false
+  },
+  {
+   "ja": "エビキノコ",
+   "ko": "새우버섯",
+   "kind": "required",
+   "quiet": false
+  },
+  {
+   "ja": "エモート",
+   "ko": "감정 액션",
+   "kind": "required",
+   "quiet": false
+  },
+  {
+   "ja": "エリア名声",
+   "ko": "지역 명성",
+   "kind": "required",
+   "quiet": false
+  },
+  {
+   "ja": "クロックゲイザー",
+   "ko": "감시자",
+   "kind": "chat",
+   "quiet": false
+  },
+  {
+   "ja": "コインランチャー",
+   "ko": "코인",
+   "kind": "chat",
+   "quiet": false
+  },
+  {
+   "ja": "ゴブリン衛士",
+   "ko": "고블린 호위병",
+   "kind": "required",
+   "quiet": false
+  },
+  {
+   "ja": "サンダーオーガ",
+   "ko": "번개 오우거",
+   "kind": "required",
+   "quiet": false
+  },
+  {
+   "ja": "スターリー島",
+   "ko": "유성도",
+   "kind": "required",
+   "quiet": false
+  },
+  {
+   "ja": "チェイスゲーム",
+   "ko": "신비한 술래잡기",
+   "kind": "required",
+   "quiet": false
+  },
+  {
+   "ja": "ティナ",
+   "ko": "티나",
+   "kind": "required",
+   "quiet": false
+  },
+  {
+   "ja": "ティナの精神領域",
+   "ko": "침식・티나의 정신 세계",
+   "kind": "official",
+   "quiet": true
+  },
+  {
+   "ja": "デバフ",
+   "ko": "디버프",
+   "kind": "required",
+   "quiet": false
+  },
+  {
+   "ja": "デンヴェル",
+   "ko": "덴벨",
+   "kind": "required",
+   "quiet": false
+  },
+  {
+   "ja": "ナッポ",
+   "ko": "나뽀",
+   "kind": "required",
+   "quiet": false
+  },
+  {
+   "ja": "ファルファラ",
+   "ko": "파파라",
+   "kind": "required",
+   "quiet": false
+  },
+  {
+   "ja": "ファントムダッシュ",
+   "ko": "환영 돌진",
+   "kind": "required",
+   "quiet": false
+  },
+  {
+   "ja": "フレイムオーガ",
+   "ko": "화염",
+   "kind": "chat",
+   "quiet": false
+  },
+  {
+   "ja": "フロストオーガ",
+   "ko": "서리",
+   "kind": "chat",
+   "quiet": false
+  },
+  {
+   "ja": "ブラッドバウル",
+   "ko": "모구",
+   "kind": "chat",
+   "quiet": false
+  },
+  {
+   "ja": "プレデター",
+   "ko": "거미게",
+   "kind": "chat",
+   "quiet": false
+  },
+  {
+   "ja": "ラプシス",
+   "ko": "라프시스",
+   "kind": "required",
+   "quiet": false
+  },
+  {
+   "ja": "レグディニス",
+   "ko": "시디문",
+   "kind": "chat",
+   "quiet": false
+  },
+  {
+   "ja": "レグディニス遺跡46層",
+   "ko": "시디문 유적 46층",
+   "kind": "official",
+   "quiet": false
+  },
+  {
+   "ja": "ワルレ",
+   "ko": "월보",
+   "kind": "chat",
+   "quiet": false
+  },
+  {
+   "ja": "ワールドレイド",
+   "ko": "월드 보스",
+   "kind": "official",
+   "quiet": false
+  },
+  {
+   "ja": "乱風",
+   "ko": "난무",
+   "kind": "chat",
+   "quiet": false
+  },
+  {
+   "ja": "乱風型",
+   "ko": "난무 계열",
+   "kind": "official",
+   "quiet": false
+  },
+  {
+   "ja": "光盾",
+   "ko": "광휘",
+   "kind": "chat",
+   "quiet": false
+  },
+  {
+   "ja": "光盾型",
+   "ko": "광휘의 축복 계열",
+   "kind": "official",
+   "quiet": false
+  },
+  {
+   "ja": "光砕",
+   "ko": "방패",
+   "kind": "chat",
+   "quiet": true
+  },
+  {
+   "ja": "光砕型",
+   "ko": "신성한 방패 계열",
+   "kind": "official",
+   "quiet": true
+  },
+  {
+   "ja": "剛守",
+   "ko": "가드",
+   "kind": "chat",
+   "quiet": false
+  },
+  {
+   "ja": "剛守型",
+   "ko": "가드 계열",
+   "kind": "official",
+   "quiet": false
+  },
+  {
+   "ja": "剛身",
+   "ko": "방패",
+   "kind": "chat",
+   "quiet": true
+  },
+  {
+   "ja": "剛身型",
+   "ko": "암석 방패 계열",
+   "kind": "official",
+   "quiet": true
+  },
+  {
+   "ja": "協奏",
+   "ko": "협주",
+   "kind": "chat",
+   "quiet": false
+  },
+  {
+   "ja": "双炎",
+   "ko": "무상",
+   "kind": "chat",
+   "quiet": false
+  },
+  {
+   "ja": "双炎型",
+   "ko": "무상 계열",
+   "kind": "official",
+   "quiet": false
+  },
+  {
+   "ja": "呪われし煌墓",
+   "ko": "저주받은 무덤",
+   "kind": "official",
+   "quiet": false
+  },
+  {
+   "ja": "威咲",
+   "ko": "심판",
+   "kind": "chat",
+   "quiet": false
+  },
+  {
+   "ja": "威咲型",
+   "ko": "숲의 심판 계열",
+   "kind": "official",
+   "quiet": false
+  },
+  {
+   "ja": "峠の牙",
+   "ko": "산등엄니",
+   "kind": "required",
+   "quiet": false
+  },
+  {
+   "ja": "工場",
+   "ko": "기계화",
+   "kind": "chat",
+   "quiet": false
+  },
+  {
+   "ja": "巨塔",
+   "ko": "거탑",
+   "kind": "chat",
+   "quiet": false
+  },
+  {
+   "ja": "巨塔の遺跡",
+   "ko": "거탑 유적",
+   "kind": "official",
+   "quiet": false
+  },
+  {
+   "ja": "幻夢",
+   "ko": "환상꿈",
+   "kind": "required",
+   "quiet": false
+  },
+  {
+   "ja": "新品",
+   "ko": "신품",
+   "kind": "required",
+   "quiet": false
+  },
+  {
+   "ja": "月影",
+   "ko": "월광",
+   "kind": "chat",
+   "quiet": false
+  },
+  {
+   "ja": "月影型",
+   "ko": "월광의 낫 계열",
+   "kind": "official",
+   "quiet": false
+  },
+  {
+   "ja": "森癒",
+   "ko": "치유",
+   "kind": "chat",
+   "quiet": false
+  },
+  {
+   "ja": "森癒型",
+   "ko": "숲의 치유 계열",
+   "kind": "official",
+   "quiet": false
+  },
+  {
+   "ja": "極限",
+   "ko": "극한",
+   "kind": "chat",
+   "quiet": false
+  },
+  {
+   "ja": "極限空間",
+   "ko": "극한공간",
+   "kind": "official",
+   "quiet": false
+  },
+  {
+   "ja": "機械化工場",
+   "ko": "기계화 처리소",
+   "kind": "official",
+   "quiet": false
+  },
+  {
+   "ja": "武器スキン",
+   "ko": "무기 스킨",
+   "kind": "required",
+   "quiet": false
+  },
+  {
+   "ja": "氷牙",
+   "ko": "얼음창",
+   "kind": "chat",
+   "quiet": true
+  },
+  {
+   "ja": "氷牙型",
+   "ko": "스피어 계열",
+   "kind": "official",
+   "quiet": true
+  },
+  {
+   "ja": "炎舞",
+   "ko": "적홍",
+   "kind": "chat",
+   "quiet": false
+  },
+  {
+   "ja": "炎舞型",
+   "ko": "적홍 계열",
+   "kind": "official",
+   "quiet": false
+  },
+  {
+   "ja": "烈風",
+   "ko": "질풍",
+   "kind": "chat",
+   "quiet": false
+  },
+  {
+   "ja": "烈風型",
+   "ko": "질풍 계열",
+   "kind": "official",
+   "quiet": false
+  },
+  {
+   "ja": "狂音",
+   "ko": "음파",
+   "kind": "chat",
+   "quiet": false
+  },
+  {
+   "ja": "狂音型",
+   "ko": "음파 계열",
+   "kind": "official",
+   "quiet": false
+  },
+  {
+   "ja": "狼弓",
+   "ko": "늑대활",
+   "kind": "chat",
+   "quiet": true
+  },
+  {
+   "ja": "狼弓型",
+   "ko": "야수 조련사 계열",
+   "kind": "official",
+   "quiet": true
+  },
+  {
+   "ja": "珊瑚",
+   "ko": "환해 암초",
+   "kind": "chat",
+   "quiet": true
+  },
+  {
+   "ja": "珊瑚岩の谷",
+   "ko": "환해 암초 지대",
+   "kind": "official",
+   "quiet": true
+  },
+  {
+   "ja": "神檻",
+   "ko": "신단",
+   "kind": "chat",
+   "quiet": false
+  },
+  {
+   "ja": "蝕・ティナの精神領域",
+   "ko": "침식・티나의 정신 세계",
+   "kind": "official",
+   "quiet": true
+  },
+  {
+   "ja": "蝕・巨塔の遺跡",
+   "ko": "침식・거탑 유적",
+   "kind": "official",
+   "quiet": false
+  },
+  {
+   "ja": "迷妄の森",
+   "ko": "미망의 숲",
+   "kind": "official",
+   "quiet": false
+  },
+  {
+   "ja": "迷妄ダスト",
+   "ko": "먼지",
+   "kind": "chat",
+   "quiet": false
+  },
+  {
+   "ja": "迷森",
+   "ko": "미망",
+   "kind": "chat",
+   "quiet": false
+  },
+  {
+   "ja": "遠天の神檻",
+   "ko": "먼 하늘의 신단",
+   "kind": "official",
+   "quiet": false
+  },
+  {
+   "ja": "金ウリボ",
+   "ko": "금우리보",
+   "kind": "required",
+   "quiet": false
+  },
+  {
+   "ja": "金ナッポ",
+   "ko": "나뽀・금빛",
+   "kind": "required",
+   "quiet": false
+  },
+  {
+   "ja": "銀ナッポ",
+   "ko": "나뽀・은빛",
+   "kind": "required",
+   "quiet": false
+  },
+  {
+   "ja": "雷刃",
+   "ko": "발도",
+   "kind": "chat",
+   "quiet": false
+  },
+  {
+   "ja": "雷刃型",
+   "ko": "발도 계열",
+   "kind": "official",
+   "quiet": false
+  },
+  {
+   "ja": "霜天",
+   "ko": "얼음빔",
+   "kind": "chat",
+   "quiet": true
+  },
+  {
+   "ja": "霜天型",
+   "ko": "레이 계열",
+   "kind": "official",
+   "quiet": true
+  },
+  {
+   "ja": "霧海",
+   "ko": "사냥터",
+   "kind": "chat",
+   "quiet": false
+  },
+  {
+   "ja": "霧海の猟場",
+   "ko": "안개 속 사냥터",
+   "kind": "official",
+   "quiet": false
+  },
+  {
+   "ja": "響奏",
+   "ko": "협주",
+   "kind": "chat",
+   "quiet": false
+  },
+  {
+   "ja": "響奏型",
+   "ko": "협주 계열",
+   "kind": "official",
+   "quiet": false
+  },
+  {
+   "ja": "鷹弓",
+   "ko": "매활",
+   "kind": "chat",
+   "quiet": false
+  },
+  {
+   "ja": "鷹弓型",
+   "ko": "맹금 조련사 계열",
+   "kind": "official",
+   "quiet": false
+  }
+ ]
+}

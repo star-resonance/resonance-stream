@@ -1,0 +1,122 @@
+{
+ "format": 1,
+ "cases": [
+  {
+   "name": "plain",
+   "line": "今日はどこ行く？",
+   "hints": [],
+   "prompt": "<｜hy_begin▁of▁sentence｜><｜hy_User｜>Translate the following text into Korean. Note that you should only output the translated result without any additional explanation:\n\n今日はどこ行く？<｜hy_Assistant｜>"
+  },
+  {
+   "name": "one",
+   "line": "月影で行く",
+   "hints": [
+    [
+     "月影",
+     "월광"
+    ]
+   ]
+  },
+  {
+   "name": "two",
+   "line": "今日は月影と光盾で行く",
+   "hints": [
+    [
+     "月影",
+     "월광"
+    ],
+    [
+     "光盾",
+     "광휘"
+    ]
+   ],
+   "prompt": "<｜hy_begin▁of▁sentence｜><｜hy_User｜>Reference the following translations:\n月影 translates to 월광\n光盾 translates to 광휘\n\nTranslate the following text into Korean. Note that you must ONLY output the translated result without any additional explanation:\n\n今日は月影と光盾で行く<｜hy_Assistant｜>"
+  },
+  {
+   "name": "official over its short form",
+   "line": "光盾型募集",
+   "hints": [
+    [
+     "光盾型",
+     "광휘의 축복 계열"
+    ]
+   ]
+  },
+  {
+   "name": "the same name twice",
+   "line": "ナッポ狩り、ナッポまだ？",
+   "hints": [
+    [
+     "ナッポ",
+     "나뽀"
+    ]
+   ]
+  },
+  {
+   "name": "six names",
+   "line": "月影とデバフとワールドレイド、光盾と機械化工場と迷妄の森",
+   "hints": [
+    [
+     "月影",
+     "월광"
+    ],
+    [
+     "デバフ",
+     "디버프"
+    ],
+    [
+     "ワールドレイド",
+     "월드 보스"
+    ],
+    [
+     "機械化工場",
+     "기계화 처리소"
+    ],
+    [
+     "迷妄の森",
+     "미망의 숲"
+    ]
+   ]
+  },
+  {
+   "name": "half-width katakana",
+   "line": "ﾅｯﾎﾟいた",
+   "hints": [
+    [
+     "ナッポ",
+     "나뽀"
+    ]
+   ]
+  },
+  {
+   "name": "a placeholder and a name",
+   "line": "[P0]と月影で行く",
+   "hints": [
+    [
+     "月影",
+     "월광"
+    ]
+   ]
+  },
+  {
+   "name": "an unconfirmed name",
+   "line": "氷牙いる？",
+   "hints": []
+  },
+  {
+   "name": "a name inside an unconfirmed one",
+   "line": "ティナの精神領域行く",
+   "hints": []
+  },
+  {
+   "name": "a name beside a [P1]",
+   "line": "[P1]光盾型",
+   "hints": [
+    [
+     "光盾型",
+     "광휘의 축복 계열"
+    ]
+   ]
+  }
+ ]
+}
