@@ -48,7 +48,8 @@ eq  "empty last counts as 0"           "0|" "$(run metadata_revision_problem 1 '
 
 # --- metadata_source_problem: what metadata/metadata.json must look like (stdin) ---
 HASH=7dc18e6bd8d3d7404f63e8996bb6d44bf35256a20406c1105e37c2424b96847d
-good_source() { jq -n --arg h "$HASH" '{model: {latest_version: "1.1.0", download_url: "https://huggingface.co/x/y.gguf", release_notes: "n", sha256: $h}, dictionary: {version: "1.0.6", updated_at: "2026-03-08"}}'; }
+HY_HASH=0e4cc3c2d8e2938178496bd19cb467f09f2b254f05c974208fe5fa187b4b8ce2
+good_source() { jq -n --arg h "$HASH" --arg hy "$HY_HASH" '{model: {latest_version: "1.1.0", download_url: "https://huggingface.co/x/y.gguf", release_notes: "n", sha256: $h}, model_hy: {latest_version: "2.0.0", download_url: "https://huggingface.co/x/hy.gguf", release_notes: "n", sha256: $hy}, dictionary: {version: "1.0.6", updated_at: "2026-03-08"}}'; }
 check() { run metadata_source_problem <<<"$1"; }
 eq  "a good source has no problem" "0|" "$(check "$(good_source)")"
 res=$(check 'not json')
@@ -64,6 +65,18 @@ eq  "a short model hash refused" "1" "${res%%|*}"
 has "the hash is named"        "$res" "model.sha256"
 res=$(check "$(good_source | jq '.model.sha256 = "7DC18E6BD8D3D7404F63E8996BB6D44BF35256A20406C1105E37C2424B96847D"')")
 eq  "an upper-case model hash refused (one spelling)" "1" "${res%%|*}"
+res=$(check "$(good_source | jq 'del(.model_hy)')")
+eq  "no model_hy refused (the app that sends Hy's prompt has no model then)" "1" "${res%%|*}"
+has "model_hy is named"        "$res" "model_hy.latest_version"
+res=$(check "$(good_source | jq '.model_hy.latest_version = ""')")
+eq  "an empty model_hy version refused" "1" "${res%%|*}"
+has "the model_hy version is named" "$res" "model_hy.latest_version"
+res=$(check "$(good_source | jq '.model_hy.download_url = "http://example.com/hy.gguf"')")
+eq  "a model_hy url that is not https refused" "1" "${res%%|*}"
+has "the model_hy url is named" "$res" "model_hy.download_url"
+res=$(check "$(good_source | jq '.model_hy.sha256 = "0E4CC3C2D8E2938178496BD19CB467F09F2B254F05C974208FE5FA187B4B8CE2"')")
+eq  "an upper-case model_hy hash refused (one spelling)" "1" "${res%%|*}"
+has "the model_hy hash is named" "$res" "model_hy.sha256"
 res=$(check "$(good_source | jq 'del(.dictionary.version)')")
 eq  "no dictionary version refused" "1" "${res%%|*}"
 has "the dictionary version is named" "$res" "dictionary.version"
@@ -85,10 +98,11 @@ eq "sha256 of a file" "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f
 # --- metadata_publish_json <revision> <dictionary sha256>: the published file (source on stdin) ---
 pub=$(good_source | metadata_publish_json 12 "$(metadata_sha256 "$tmp/f")")
 eq "revision is a number"       "12" "$(jq -r .revision <<<"$pub")"
-eq "revision comes first"       "revision model dictionary" "$(jq -r 'keys_unsorted | join(" ")' <<<"$pub")"
+eq "revision comes first"       "revision model model_hy dictionary" "$(jq -r 'keys_unsorted | join(" ")' <<<"$pub")"
 eq "dictionary hash added"      "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" "$(jq -r .dictionary.sha256 <<<"$pub")"
 eq "the dictionary version stays" "1.0.6" "$(jq -r .dictionary.version <<<"$pub")"
 eq "the model stays as written" "$(good_source | jq -S .model)" "$(jq -S .model <<<"$pub")"
+eq "model_hy stays as written"  "$(good_source | jq -S .model_hy)" "$(jq -S .model_hy <<<"$pub")"
 kor=$(good_source | jq '.model.release_notes = "기본 번역 모델"' | metadata_publish_json 1 aa)
 has "korean is written as it is" "$kor" "기본 번역 모델"
 eq "a revision that is not a number refused" "1" "$(good_source | metadata_publish_json twelve aa >/dev/null 2>&1; echo $?)"
