@@ -1,4 +1,4 @@
-//! What an installed 0.6.2-0.6.6 copy makes of the metadata this repo publishes (D-37): those copies
+//! What an installed 0.6.2-0.6.6 copy makes of the metadata this repo publishes (D-38): those copies
 //! read the signed file into their own `GistMetadata`, which has no `model_hy` and no
 //! `deny_unknown_fields`, so the new key is dropped and they keep reading the Gemma `model` entry.
 //!

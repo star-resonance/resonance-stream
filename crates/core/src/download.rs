@@ -399,7 +399,7 @@ pub fn is_newer_version(remote: &str, current: &str) -> bool {
 
 /// Does the installed model (its stored `current_model_version`) speak Hy-MT3's prompt, the only one
 /// this app sends? Models from 2.0.0 on are Hy-MT3; 1.x is TranslateGemma, which 0.6.x downloaded;
-/// `0.0.0` (none yet) and anything that is not a version do not (D-37). A leading `v` is accepted, as
+/// `0.0.0` (none yet) and anything that is not a version do not (D-38). A leading `v` is accepted, as
 /// in [`is_newer_version`].
 pub fn model_speaks_hy_prompt(installed_version: &str) -> bool {
     semver::Version::parse(installed_version.trim().trim_start_matches('v'))
@@ -961,7 +961,7 @@ mod tests {
 
     #[test]
     fn only_a_model_of_version_2_or_later_speaks_hys_prompt() {
-        // 1.x is TranslateGemma (what 0.6.x downloaded); 2.0.0 is the fine-tuned Hy-MT3-1.8B (D-37).
+        // 1.x is TranslateGemma (what 0.6.x downloaded); 2.0.0 is the fine-tuned Hy-MT3-1.8B (D-38).
         for (installed, speaks) in [
             ("1.1.0", false),
             ("1.99.0", false),

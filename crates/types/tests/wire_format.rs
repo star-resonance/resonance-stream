@@ -208,7 +208,7 @@ fn the_remote_metadata_keeps_the_gists_snake_case() {
 
 #[test]
 fn model_hy_is_read_and_written_beside_model_and_left_out_when_absent() {
-    // The entry an app that sends Hy-MT3's prompt reads (D-37); 0.6.2-0.6.6 never see it.
+    // The entry an app that sends Hy-MT3's prompt reads (D-38); 0.6.2-0.6.6 never see it.
     let with = json!({
         "revision": 4,
         "model": { "latest_version": "1.1.0", "download_url": "g", "release_notes": "", "sha256": "aa" },

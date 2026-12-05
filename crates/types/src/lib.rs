@@ -657,7 +657,7 @@ pub struct GistMetadata {
     /// The model this app installs. 0.6.2-0.6.6 read this entry and drop keys they do not know, so
     /// it stays TranslateGemma for them; after `verify_metadata` it holds the `model_hy` entry.
     pub model: VersionInfo,
-    /// The model for an app that sends Hy-MT3's prompt (D-37). `verify_metadata` moves it into
+    /// The model for an app that sends Hy-MT3's prompt (D-38). `verify_metadata` moves it into
     /// `model` and leaves this `None`; a signed file without it names no model for this app.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_hy: Option<VersionInfo>,

@@ -10,7 +10,7 @@ them from anything an attacker could serve. See `docs/decisions.md` D-28.
 | `metadata.json` | the model (version, URL, SHA-256, notes) and the dictionary's version and date | Kade |
 | `custom_dict.json` | the custom dictionary: `{ "category": { "ja": "ko" } }` | Kade |
 
-The model has two entries in `metadata.json`, by the prompt the app sends (D-37):
+The model has two entries in `metadata.json`, by the prompt the app sends (D-38):
 
 | key | read by | what |
 |---|---|---|

@@ -20,7 +20,7 @@ use tauri::{AppHandle, Manager};
 /// The app sends Hy-MT3's prompt; a TranslateGemma model (1.x, what 0.6.x downloaded) or none at all
 /// would give wrong translations, so the translator is not started until the new model is downloaded
 /// (the update dialog or the setup wizard store its version). Says so in the system log and as the
-/// translator's Off state (D-37). `--no-translator` uses no model, so it is never held back.
+/// translator's Off state (D-38). `--no-translator` uses no model, so it is never held back.
 fn installed_model_speaks_hy_prompt(app: &AppHandle) -> bool {
     if crate::test_env::no_translator() {
         return true;
