@@ -23,13 +23,27 @@ pub struct TranslatorSettings {
     pub tier: Tier,
 }
 
+/// Hy-MT3-1.8B's layers llama-server can put on the GPU: 32 transformer blocks
+/// + the output layer. llama.cpp b8157's load log says "offloaded 33/33 layers"
+/// (MT3-4, resonance-stream#271). An `-ngl` above this means "all".
+pub const OFFLOADABLE_LAYERS: u32 = 33;
+
 /// How many model layers llama-server puts on the GPU (`-ngl`): none on the
-/// CPU, by VRAM tier on the GPU.
+/// CPU, by VRAM tier on the GPU. One table for every model (the app does not
+/// know which model it runs), sized for Hy-MT3-1.8B's [`OFFLOADABLE_LAYERS`]:
+/// Low a third, Middle two thirds, High every block (the output layer stays on
+/// the CPU), VeryHigh everything (99).
+///
+/// Measured (b8157, Vulkan, `-ngl 99 -c 1536`): full offload takes about
+/// 1.3 GB of VRAM (1076 MiB of weights + 96 MiB of KV cache + compute buffers).
+/// Estimated, not measured, linear at about 33 MiB of weights + 3 MiB of KV per
+/// layer: Low about 0.4 GB, Middle about 0.8 GB, High about 1.15 GB. The
+/// embedding and output tensors are not evenly sized, so this is an average.
 pub fn gpu_layers(compute_mode: ComputeMode, tier: Tier) -> u32 {
     match (compute_mode, tier) {
         (ComputeMode::Cpu, _) => 0,
-        (ComputeMode::Gpu, Tier::Low) => 12,
-        (ComputeMode::Gpu, Tier::Middle) => 24,
+        (ComputeMode::Gpu, Tier::Low) => 11,
+        (ComputeMode::Gpu, Tier::Middle) => 22,
         (ComputeMode::Gpu, Tier::High) => 32,
         (ComputeMode::Gpu, Tier::VeryHigh) => 99,
     }
@@ -370,16 +384,31 @@ mod tests {
         }
     }
 
+    const LAYERS: u32 = OFFLOADABLE_LAYERS;
+
     #[test]
     fn the_gpu_takes_layers_by_tier_and_the_cpu_none() {
-        // The numbers llama-server's `-ngl` has always been given.
+        // Hy-MT3-1.8B's table, one for all models (tasks#55, MT3-7).
         assert_eq!(
             [Low, Middle, High, VeryHigh].map(|tier| gpu_layers(Gpu, tier)),
-            [12, 24, 32, 99]
+            [11, 22, 32, 99]
         );
         for tier in Tier::ALL {
             assert_eq!(gpu_layers(Cpu, *tier), 0, "{tier:?}");
         }
+    }
+
+    #[test]
+    fn each_tier_takes_its_share_of_the_offloadable_layers() {
+        let [low, middle, high, very_high] =
+            [Low, Middle, High, VeryHigh].map(|tier| gpu_layers(Gpu, tier));
+        assert!(low < middle && middle < high && high < very_high);
+        assert!(low < LAYERS && middle < LAYERS);
+        assert!(low.abs_diff(LAYERS / 3) <= 1, "low {low}");
+        assert!(middle.abs_diff(2 * LAYERS / 3) <= 1, "middle {middle}");
+        // High holds every block; only the output layer stays on the CPU.
+        assert_eq!(high, LAYERS - 1);
+        assert!(very_high >= LAYERS);
     }
 
     #[test]
