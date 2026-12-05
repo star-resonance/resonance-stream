@@ -422,22 +422,47 @@ const HY_USER: &str = "<｜hy_User｜>";
 const HY_ASSISTANT: &str = "<｜hy_Assistant｜>";
 /// The eos (id 120020): the server's end of generation.
 const HY_EOS: &str = "<｜hy_place▁holder▁no▁2｜>";
-/// The two instruction sentences of the plain prompt.
+/// The two instruction sentences of the plain prompt (the first is the
+/// hinted prompt's too).
 const HY_TASK: &str = "Translate the following text into Korean.";
 const HY_ONLY: &str =
     "Note that you should only output the translated result without any additional explanation:";
 
-/// The prompt for one chat line: Hy-MT3's plain prompt. Must match
-/// `prompts.build_prompt("hy", "ja-ko", line)` in resonance-lab and the
-/// contract's section 0 (`.memory/active-issues/stream-contract.md`); pinned
-/// by `translation_prompt_is_pinned` to case `plain` of
-/// `configs/hints/s4.cases.json`. BOS is the literal text at the start and
-/// nothing else adds one (the GGUF has no `add_bos_token` key). No `[P0]`
-/// rule and no example line: the model gets what training saw.
+/// The hinted prompt's head and its instruction (lab's `_HY_TERM_HEAD` and
+/// `_HY_TERM_TAIL`; each hint is a `{ja} translates to {ko}` line, lab's
+/// `_HY_TERM_LINE`): "must ONLY", not the plain prompt's "should only".
+const HY_REFERENCE_HEAD: &str = "Reference the following translations:\n";
+const HY_ONLY_HINTED: &str =
+    "Note that you must ONLY output the translated result without any additional explanation:";
+
+/// The prompt for one chat line, as the contract's section 0
+/// (`.memory/active-issues/stream-contract.md` in resonance-lab) says: the
+/// line is sanitized, then matched against the glossary hint table
+/// ([`crate::hints`]); no hint gives Hy-MT3's plain prompt
+/// (`prompts.build_prompt("hy", ...)`), 1 to 5 hints its hinted prompt
+/// (`"hy-term"`), always (no 25 % rule). Pinned by
+/// `translation_prompt_is_pinned` and `the_hinted_prompt_is_pinned` to cases
+/// `plain` and `two` of `data/s4.cases.json`. BOS is the literal text at the
+/// start and nothing else adds one (the GGUF has no `add_bos_token` key). No
+/// `[P0]` rule and no example line: the model gets what training saw.
 pub fn translation_prompt(jp_text: &str) -> String {
+    let line = sanitize_input(jp_text);
+    let hints = crate::hints::match_hints(&line, crate::hints::shipped_table());
+    assemble(&line, &hints)
+}
+
+/// The contract's string for a sanitized `line` and its `hints`; the line
+/// goes in as it is (NFKC was for matching only).
+fn assemble(line: &str, hints: &[&crate::hints::HintEntry]) -> String {
+    if hints.is_empty() {
+        return format!("{HY_BOS}{HY_USER}{HY_TASK} {HY_ONLY}\n\n{line}{HY_ASSISTANT}");
+    }
+    let listed: String = hints
+        .iter()
+        .map(|h| format!("{} translates to {}\n", h.ja, h.ko))
+        .collect();
     format!(
-        "{HY_BOS}{HY_USER}{HY_TASK} {HY_ONLY}\n\n{}{HY_ASSISTANT}",
-        sanitize_input(jp_text)
+        "{HY_BOS}{HY_USER}{HY_REFERENCE_HEAD}{listed}\n{HY_TASK} {HY_ONLY_HINTED}\n\n{line}{HY_ASSISTANT}"
     )
 }
 
