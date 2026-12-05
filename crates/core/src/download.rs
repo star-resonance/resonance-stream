@@ -951,6 +951,25 @@ mod tests {
     }
 
     #[test]
+    fn only_a_model_of_version_2_or_later_speaks_hys_prompt() {
+        // 1.x is TranslateGemma (what 0.6.x downloaded); 2.0.0 is the fine-tuned Hy-MT3-1.8B (D-37).
+        for (installed, speaks) in [
+            ("1.1.0", false),
+            ("1.99.0", false),
+            ("2.0.0", true),
+            ("2.0.1", true),
+            ("v2.0.0", true),
+            (" 2.0.0 ", true),
+            ("0.0.0", false), // never downloaded (the stored default)
+            ("", false),
+            ("garbage", false),
+            ("runbook-mock", false),
+        ] {
+            assert_eq!(model_speaks_hy_prompt(installed), speaks, "{installed:?}");
+        }
+    }
+
+    #[test]
     fn a_second_download_is_refused_while_the_first_runs() {
         let download = SingleRun::default();
         let first = download.try_start();

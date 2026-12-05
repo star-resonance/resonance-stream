@@ -184,6 +184,7 @@ fn the_remote_metadata_keeps_the_gists_snake_case() {
             release_notes: "n".into(),
             sha256: "ab".into(),
         },
+        model_hy: None,
         dictionary: RemoteDictionary {
             version: "d3".into(),
             updated_at: "2026-10-06".into(),
@@ -203,6 +204,40 @@ fn the_remote_metadata_keeps_the_gists_snake_case() {
     assert_eq!(serde_json::to_value(&gist).unwrap(), want);
     let back: GistMetadata = serde_json::from_value(want).unwrap();
     assert_eq!(back.model.sha256, "ab");
+}
+
+#[test]
+fn model_hy_is_read_and_written_beside_model_and_left_out_when_absent() {
+    // The entry an app that sends Hy-MT3's prompt reads (D-37); 0.6.2-0.6.6 never see it.
+    let with = json!({
+        "revision": 4,
+        "model": { "latest_version": "1.1.0", "download_url": "g", "release_notes": "", "sha256": "aa" },
+        "model_hy": { "latest_version": "2.0.0", "download_url": "h", "release_notes": "n", "sha256": "bb" },
+        "dictionary": { "version": "d3", "updated_at": "2026-10-06", "sha256": "cd" }
+    });
+    let read: GistMetadata = serde_json::from_value(with.clone()).unwrap();
+    let hy = read.model_hy.as_ref().unwrap();
+    assert_eq!(
+        (hy.latest_version.as_str(), hy.sha256.as_str()),
+        ("2.0.0", "bb")
+    );
+    assert_eq!(read.model.latest_version, "1.1.0");
+    assert_eq!(
+        serde_json::to_value(&read).unwrap()["model_hy"],
+        with["model_hy"]
+    );
+
+    // A file without it still parses (None), and writing it again adds no `model_hy`.
+    let without = json!({
+        "model": { "latest_version": "1.1.0", "download_url": "g", "release_notes": "", "sha256": "aa" },
+        "dictionary": { "version": "d3", "updated_at": "2026-10-06" }
+    });
+    let read: GistMetadata = serde_json::from_value(without).unwrap();
+    assert!(read.model_hy.is_none());
+    assert!(serde_json::to_value(&read)
+        .unwrap()
+        .get("model_hy")
+        .is_none());
 }
 
 #[test]
