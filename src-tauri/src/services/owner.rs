@@ -17,6 +17,25 @@ use std::sync::Arc;
 use std::thread;
 use tauri::{AppHandle, Manager};
 
+/// The app sends Hy-MT3's prompt; a TranslateGemma model (1.x, what 0.6.x downloaded) or none at all
+/// would give wrong translations, so the translator is not started until the new model is downloaded
+/// (the update dialog or the setup wizard store its version). Says so in the system log (D-37).
+fn installed_model_speaks_hy_prompt(app: &AppHandle) -> bool {
+    let installed = crate::config::load_metadata(app).current_model_version;
+    if resonance_core::download::model_speaks_hy_prompt(&installed) {
+        return true;
+    }
+    inject_system_message(
+        app,
+        SystemLogLevel::Warning,
+        "Model",
+        format!(
+            "The translator was not started: the installed model ({installed}) is not the one this version translates with. Download the new model (update dialog or setup) to translate."
+        ),
+    );
+    false
+}
+
 #[derive(Default)]
 pub struct Services {
     /// The running translator's job queue, or `None`. Dropping it ends the worker.
@@ -35,10 +54,15 @@ pub struct Services {
 }
 
 impl Services {
-    /// Starts the translator unless one is running (idempotent). Returns whether it started.
+    /// Starts the translator unless one is running (idempotent) or the installed model cannot be
+    /// prompted the way this app prompts (see [`installed_model_speaks_hy_prompt`]). Returns whether
+    /// it started.
     pub fn start_translator(&self, app: &AppHandle) -> bool {
         let mut slot = self.translator.lock();
         if slot.is_some() {
+            return false;
+        }
+        if !installed_model_speaks_hy_prompt(app) {
             return false;
         }
         *slot = Some(translator::start_translator_worker(
@@ -50,10 +74,14 @@ impl Services {
     }
 
     /// Drops the running translator, if any, and starts a fresh one (new settings, a swapped
-    /// model). The old worker's queue closes first, so it ends; the new one supersedes it.
+    /// model). The old worker's queue closes first, so it ends; the new one supersedes it. With an
+    /// installed model this app cannot prompt, none is started.
     pub fn restart_translator(&self, app: &AppHandle) {
         let mut slot = self.translator.lock();
         *slot = None;
+        if !installed_model_speaks_hy_prompt(app) {
+            return;
+        }
         *slot = Some(translator::start_translator_worker(
             app.clone(),
             crate::get_model_path(app),
