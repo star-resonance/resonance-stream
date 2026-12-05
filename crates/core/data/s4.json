@@ -1,7 +1,7 @@
 {
  "format": 1,
  "glossary_season": "S4",
- "glossary_doc_version": "2.4.0",
+ "glossary_doc_version": "2.5.1",
  "cap": 5,
  "entries": [
   {
@@ -125,6 +125,12 @@
    "quiet": false
   },
   {
+   "ja": "ナイトメア",
+   "ko": "나이트메어",
+   "kind": "required",
+   "quiet": false
+  },
+  {
    "ja": "ナッポ",
    "ko": "나뽀",
    "kind": "required",
@@ -164,6 +170,12 @@
    "ja": "プレデター",
    "ko": "거미게",
    "kind": "chat",
+   "quiet": false
+  },
+  {
+   "ja": "メア",
+   "ko": "나이트메어",
+   "kind": "required",
    "quiet": false
   },
   {
@@ -272,6 +284,12 @@
    "ja": "双炎型",
    "ko": "무상 계열",
    "kind": "official",
+   "quiet": false
+  },
+  {
+   "ja": "周回",
+   "ko": "주회",
+   "kind": "required",
    "quiet": false
   },
   {
@@ -491,6 +509,18 @@
    "quiet": false
   },
   {
+   "ja": "重し買った",
+   "ko": "재미있었어요",
+   "kind": "required",
+   "quiet": false
+  },
+  {
+   "ja": "金なっぽ",
+   "ko": "금나뽀",
+   "kind": "required",
+   "quiet": false
+  },
+  {
    "ja": "金ウリボ",
    "ko": "금우리보",
    "kind": "required",
@@ -498,13 +528,37 @@
   },
   {
    "ja": "金ナッポ",
-   "ko": "나뽀・금빛",
+   "ko": "금나뽀",
+   "kind": "required",
+   "quiet": false
+  },
+  {
+   "ja": "金ナポ",
+   "ko": "금나뽀",
+   "kind": "required",
+   "quiet": false
+  },
+  {
+   "ja": "金銀ナッポ",
+   "ko": "금은나뽀",
+   "kind": "required",
+   "quiet": false
+  },
+  {
+   "ja": "銀なっぽ",
+   "ko": "은나뽀",
    "kind": "required",
    "quiet": false
   },
   {
    "ja": "銀ナッポ",
-   "ko": "나뽀・은빛",
+   "ko": "은나뽀",
+   "kind": "required",
+   "quiet": false
+  },
+  {
+   "ja": "銀ナポ",
+   "ko": "은나뽀",
    "kind": "required",
    "quiet": false
   },
