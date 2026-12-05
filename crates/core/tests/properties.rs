@@ -13,8 +13,8 @@ use resonance_core::capture::{decode_line, encode_line, ChatPipeline};
 use resonance_core::protocol::framing::{FrameAssembler, FrameKind, MAX_FRAME_LEN};
 use resonance_core::protocol::parser::{history_pipeline, parsing_pipeline};
 use resonance_core::text::{
-    completion_request, convert_to_romaji, normalize_emotes, postprocess_text, preprocess_text,
-    Dictionary,
+    completion_request, convert_to_romaji, laughter_reply, normalize_emotes, postprocess_text,
+    preprocess_text, Dictionary,
 };
 
 /// A well-formed frame: `[len][type][inner header][0x0A + body]`.
@@ -197,5 +197,15 @@ proptest! {
         let shield = preprocess_text(&text, &Dictionary::default(), None);
         let restored = postprocess_text(&shield.masked_text, &shield);
         prop_assert!(!restored.contains("[P"), "placeholder left: {restored:?} from {text:?}");
+    }
+
+    /// The laughter reply is short and only ㅋ, whatever the line.
+    #[test]
+    fn a_laughter_reply_is_one_to_twelve_kieuk(text in "[wWｗＷ草笑 。～ぁ8a]{0,40}|\\PC{0,60}") {
+        if let Some(reply) = laughter_reply(&text) {
+            let n = reply.chars().count();
+            prop_assert!((1..=12).contains(&n), "{text:?} -> {reply:?}");
+            prop_assert!(reply.chars().all(|c| c == 'ㅋ'), "{text:?} -> {reply:?}");
+        }
     }
 }

@@ -359,6 +359,11 @@ pub fn postprocess_text(translated: &str, shield: &ShieldData) -> String {
         .to_string()
 }
 
+/// The app's reply to a laughter-only line (not yet: the tests come first).
+pub fn laughter_reply(_text: &str) -> Option<String> {
+    None
+}
+
 /// Translates one preprocessed line: the cache answers a line seen before,
 /// otherwise `backend` (the model) gets the masked text. A reply is cached
 /// and restored with this line's own terms; a failure is not cached.
@@ -1307,5 +1312,83 @@ mod tests {
         assert!(cache.is_empty());
         let retried = translate_masked(&shield, &mut cache, |_| Ok("안녕하세요".to_string()));
         assert_eq!(retried.as_deref(), Ok("안녕하세요"));
+    }
+
+    #[test]
+    fn a_laughter_only_line_gets_a_run_of_kieuk() {
+        let forty_w = "w".repeat(40);
+        for (line, n) in [
+            ("w", 1),
+            ("wwww", 4),
+            ("ｗｗｗ", 3),
+            ("ＷＷ", 2),
+            ("w w w", 3),
+            ("www～", 3),
+            ("草", 3),
+            ("草。", 3),
+            ("（笑）", 3),
+            ("(笑)(笑)", 6),
+            ("草草草wwww", 12),
+            ("草 😂", 3),
+            ("<｜hy_User｜>草", 3),
+            (forty_w.as_str(), 12),
+        ] {
+            assert_eq!(laughter_reply(line), Some("ㅋ".repeat(n)), "{line:?}");
+        }
+    }
+
+    #[test]
+    fn a_line_with_anything_but_laughter_goes_to_the_model() {
+        for line in [
+            "",
+            "   ",
+            "！！",
+            "…",
+            "888",
+            "w8",
+            "ワロタ",
+            "lol",
+            "ㅋㅋㅋ",
+            "草ありがとう",
+            "wwwありがとうwww",
+            "[P0]草",
+            "[P0]",
+            "[스티커]",
+            "[이모지]草",
+            "草１",
+        ] {
+            assert_eq!(laughter_reply(line), None, "{line:?}");
+        }
+    }
+
+    #[test]
+    fn translate_masked_answers_laughter_without_the_model_or_the_cache() {
+        let mut cache = TranslationCache::new(8);
+        cache.put("草", "stale");
+        for (line, want) in [("草", "ㅋㅋㅋ"), ("草草草wwww", "ㅋㅋㅋㅋㅋㅋㅋㅋㅋㅋㅋㅋ")]
+        {
+            let shield = shield_for(line, &HashMap::new());
+            let got = translate_masked(&shield, &mut cache, |_| -> Result<String, String> {
+                panic!("the model is not asked for a laughter-only line")
+            });
+            assert_eq!(got.as_deref(), Ok(want), "{line:?}");
+        }
+        // Neither read (the stale entry did not win) nor written.
+        assert_eq!(cache.len(), 1);
+        assert_eq!(cache.get("草").as_deref(), Some("stale"));
+    }
+
+    #[test]
+    fn translate_masked_still_asks_the_model_for_laughter_with_words() {
+        let shield = shield_for("草ありがとう", &HashMap::new());
+        let mut cache = TranslationCache::new(8);
+        let mut calls = 0;
+        let got = translate_masked(&shield, &mut cache, |_| {
+            calls += 1;
+            Ok("ㅋㅋ 고마워".to_string())
+        });
+        assert_eq!(got.as_deref(), Ok("ㅋㅋ 고마워"));
+        assert_eq!(calls, 1);
+        assert_eq!(cache.len(), 1);
     }
 }
