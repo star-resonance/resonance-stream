@@ -69,8 +69,8 @@ fn names_and_dictionary_terms_go_out_masked_and_come_back() {
 #[test]
 fn model_noise_is_cleaned_from_the_translation() {
     let llama = MockLlama::start();
-    // Leaked turn tags, a re-cased and re-spaced placeholder.
-    llama.content("<think>hmm</think> [ p0 ]님 안녕 <end_of_turn>");
+    // Leaked Hy tokens, a re-cased and re-spaced placeholder.
+    llama.content("<think>hmm</think> [ p0 ]님 안녕 <｜hy_place▁holder▁no▁2｜>");
     let rows = Harness::new(&llama).run(&packets(&[
         chat(1, 100, "たろう", "gg").frame(),
         chat(2, 101, "はなこ", "たろうさんこんにちは").frame(),

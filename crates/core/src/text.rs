@@ -359,19 +359,52 @@ pub fn postprocess_text(translated: &str, shield: &ShieldData) -> String {
         .to_string()
 }
 
-/// The app's reply to a laughter-only line (not yet: the tests come first).
-pub fn laughter_reply(_text: &str) -> Option<String> {
-    None
+/// Most `ㅋ` a laughter reply holds (a placeholder value, tasks#55).
+pub const LAUGHTER_REPLY_CAP: usize = 12;
+
+/// The weight of a laughter character in `ㅋ`s: the `w` family 1, `草`/`笑` 3
+/// (placeholder values, tasks#55; the S3 finals give `草` as `ㅋㅋㅋ`).
+fn laughter_weight(c: char) -> Option<usize> {
+    match c {
+        'w' | 'W' | 'ｗ' | 'Ｗ' => Some(1),
+        '草' | '笑' => Some(3),
+        _ => None,
+    }
 }
 
-/// Translates one preprocessed line: the cache answers a line seen before,
-/// otherwise `backend` (the model) gets the masked text. A reply is cached
-/// and restored with this line's own terms; a failure is not cached.
+/// The app's own reply to a laughter-only line (D-36): `ㅋ` by the weight of
+/// its laughter characters, at least 1 and at most [`LAUGHTER_REPLY_CAP`].
+/// Laughter-only means at least one laughter character and nothing else but
+/// non-alphanumeric characters (spaces, punctuation, brackets, emoji), judged
+/// after [`sanitize_input`] on the line the model would get. A digit, a kana,
+/// another kanji, a Hangul syllable or a letter (so a `[P0]` placeholder too)
+/// sends the line to the model. Hy-MT3 r2 runs to the output limit on such
+/// lines (MT3-3b, tasks#76); lines with words were not seen to.
+pub fn laughter_reply(text: &str) -> Option<String> {
+    let mut weight = 0;
+    for c in sanitize_input(text).chars() {
+        match laughter_weight(c) {
+            Some(w) => weight += w,
+            None if c.is_alphanumeric() => return None,
+            None => {}
+        }
+    }
+    (weight > 0).then(|| "ㅋ".repeat(weight.min(LAUGHTER_REPLY_CAP)))
+}
+
+/// Translates one preprocessed line: a laughter-only line gets the app's own
+/// reply ([`laughter_reply`]) before the cache and the model; otherwise the
+/// cache answers a line seen before, or `backend` (the model) gets the masked
+/// text. A reply is cached and restored with this line's own terms; a failure
+/// is not cached.
 pub fn translate_masked(
     shield: &ShieldData,
     cache: &mut TranslationCache,
     backend: impl FnOnce(&str) -> Result<String, String>,
 ) -> Result<String, String> {
+    if let Some(reply) = laughter_reply(&shield.masked_text) {
+        return Ok(reply);
+    }
     let raw = match cache.get(&shield.masked_text) {
         Some(raw) => raw,
         None => backend(&shield.masked_text)?,

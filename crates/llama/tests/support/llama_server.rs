@@ -98,14 +98,17 @@ impl MockLlama {
     }
 
     /// The masked lines the model was asked to translate: what follows the
-    /// instructions in each prompt, up to the end of the user turn.
+    /// instructions (and the blank line after them) in each prompt, up to the
+    /// Assistant tag.
     pub fn prompted_lines(&self) -> Vec<String> {
         self.completions()
             .iter()
             .map(|r| {
                 let prompt = r.json()["prompt"].as_str().unwrap_or_default().to_string();
-                let line = prompt.rsplit_once("into Korean:\n").map_or("", |(_, l)| l);
-                line.split("<end_of_turn>")
+                let line = prompt
+                    .split_once("additional explanation:\n\n")
+                    .map_or("", |(_, l)| l);
+                line.split("<｜hy_Assistant｜>")
                     .next()
                     .unwrap_or_default()
                     .to_string()
