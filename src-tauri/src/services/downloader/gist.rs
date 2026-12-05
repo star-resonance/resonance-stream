@@ -197,6 +197,7 @@ pub async fn check_all_updates(app: AppHandle) -> Result<UpdateCheckResult, Stri
                 revision: 0,
                 app: VersionInfo::default(),
                 model: VersionInfo::default(),
+                model_hy: None,
                 dictionary: RemoteDictionary {
                     version: String::new(),
                     updated_at: String::new(),

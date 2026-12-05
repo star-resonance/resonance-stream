@@ -654,7 +654,13 @@ pub struct GistMetadata {
     /// from the release feed. The gist keeps it for copies that predate that.
     #[serde(default)]
     pub app: VersionInfo,
+    /// The model this app installs. 0.6.2-0.6.6 read this entry and drop keys they do not know, so
+    /// it stays TranslateGemma for them; after `verify_metadata` it holds the `model_hy` entry.
     pub model: VersionInfo,
+    /// The model for an app that sends Hy-MT3's prompt (D-38). `verify_metadata` moves it into
+    /// `model` and leaves this `None`; a signed file without it names no model for this app.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_hy: Option<VersionInfo>,
     pub dictionary: RemoteDictionary,
 }
 
@@ -692,6 +698,7 @@ impl UpdateCheckResult {
                 revision: 0,
                 app,
                 model: VersionInfo::default(),
+                model_hy: None,
                 dictionary: RemoteDictionary {
                     version: String::new(),
                     updated_at: String::new(),

@@ -34,6 +34,9 @@ pub enum MetadataError {
     DictionaryDiffers { expected: String, found: String },
     /// The dictionary is the named one, but the app cannot read it as a dictionary.
     DictionaryUnreadable(String),
+    /// A signed file with no `model_hy` entry: its `model` is for apps that send TranslateGemma's
+    /// prompt (0.6.x), which this app cannot use (D-38).
+    NoModelForThisApp,
 }
 
 impl fmt::Display for MetadataError {
@@ -56,6 +59,9 @@ impl fmt::Display for MetadataError {
             ),
             Self::DictionaryUnreadable(why) => {
                 write!(f, "the dictionary matches its hash but is not a readable dictionary ({why})")
+            }
+            Self::NoModelForThisApp => {
+                write!(f, "the metadata names no model for this version of the app")
             }
         }
     }
@@ -87,7 +93,22 @@ pub fn verify_metadata(
             accepted: accepted_revision,
         });
     }
-    serde_json::from_value(value).map_err(|e| MetadataError::NotJson(e.to_string()))
+    pick_model_for_this_app(
+        serde_json::from_value(value).map_err(|e| MetadataError::NotJson(e.to_string()))?,
+    )
+}
+
+/// The model entry this app uses: `model_hy` becomes `model` (and `model_hy` is left `None`), so
+/// everything after verification -- the update check, the dialog, [`model_source`], the wizard --
+/// reads `model` as before. `model` itself is the entry for 0.6.2-0.6.6 (TranslateGemma), which
+/// cannot be prompted the way this app prompts, so without `model_hy` there is no model for it and
+/// the file is refused like any bad one (D-38).
+pub fn pick_model_for_this_app(mut metadata: GistMetadata) -> Result<GistMetadata, MetadataError> {
+    metadata.model = metadata
+        .model_hy
+        .take()
+        .ok_or(MetadataError::NoModelForThisApp)?;
+    Ok(metadata)
 }
 
 /// A whole publication the way the app takes it: the metadata, then the dictionary it names, which the
@@ -316,21 +337,64 @@ mod tests {
 
     // Throwaway keys and signatures made with the `minisign` crate (what `tauri signer` uses); they
     // sign nothing real. BODY is what was signed; SIG_<n>_<key> is its signature for revision <n>.
-    const BODY: &[u8] = br#"{"revision":7,"model":{"latest_version":"1.1.0","download_url":"https://example.invalid/model.gguf","release_notes":"test model","sha256":"aa"},"dictionary":{"version":"1.0.6","updated_at":"2026-03-08","sha256":"ec162304d9e0845a552e329f270d0f85be6bf453d2fb904eeec68f0cd2f81257"}}"#;
+    // BODY has both entries, `model` (what 0.6.2-0.6.6 read) and `model_hy` (what this app reads).
+    const BODY: &[u8] = br#"{"revision":7,"model":{"latest_version":"1.1.0","download_url":"https://example.invalid/model.gguf","release_notes":"test model","sha256":"aa"},"model_hy":{"latest_version":"2.0.0","download_url":"https://example.invalid/model-hy.gguf","release_notes":"test hy model","sha256":"bb"},"dictionary":{"version":"1.0.6","updated_at":"2026-03-08","sha256":"ec162304d9e0845a552e329f270d0f85be6bf453d2fb904eeec68f0cd2f81257"}}"#;
     const DICT: &[u8] = r#"{"chat":{"よろです":"잘부탁해요"}}"#.as_bytes();
-    const KEY_A: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDEyM0EzNEMxRkU1RjEzNTUKUldSVkUxLyt3VFE2RWxFcjNsMzhMVGJIekpzTDMwVWlDZktzM3VQelZZS2o4eHJlcWpXajRCUncK";
-    const KEY_B: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDkzMTkyQ0NDODhDNzhFQTgKUldTb2pzZUl6Q3daazFRRkMzSExxYnRUelVad2Y5b01lRWlEODhtYVYwTEs3S3llU2lia0p6bFAK";
-    const SIG_7_A: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IHVudHJ1c3RlZApSVVJWRTEvK3dUUTZFbDZHZWUrNTMvd3Z0ZGdVd3BPTFdCN2hwcVpWVjVrOURVZGFFa3BONGxvVVAvU3pjWTNhOGZzNTZlNHEySndQYnhmMnJpaTFOSVhBR3VYTEtpN1dDQTA9CnRydXN0ZWQgY29tbWVudDogdGltZXN0YW1wOjEJZmlsZTptZXRhZGF0YS5qc29uCXZlcnNpb246NwpIUVhKbXBYZmxzTktCKzZlSjRqQkhlWHROV1VKK3ROVDI4TXFkSGZ0N1hjZEgyVlhCLzBzbFBCZlZUdmhtSjJuQWxGMEo4ZG54NldFR2VlcmE1QWJEZz09Cg==";
-    const SIG_6_A: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IHVudHJ1c3RlZApSVVJWRTEvK3dUUTZFbGVHZmRRRGtscmI2L3dZR29vWXBEdUxPY3lidnFpRGgzcXUzbnV2cS9HZWdwYm9Uc05DYm4zck5ZMmJZcmVOK3h0OGc1SEVPeGp0VjlHMzNYSHJsZ1k9CnRydXN0ZWQgY29tbWVudDogdGltZXN0YW1wOjEJZmlsZTptZXRhZGF0YS5qc29uCXZlcnNpb246NgplQldrQzJWc1d0a2JGRHNjRTFZcXdDT0NjZ2JMQm9VR0ZrZ3FJemF0YXpQVjE4aWR6L1V5YklRRU1uWk10YThkQVd6UElJVTVZOVN5WHc5TEFlQXlCUT09Cg==";
-    const SIG_7_B: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IHVudHJ1c3RlZApSVVNvanNlSXpDd1prMEVyZXdHMUl0QjRnNXZNWHYxL0h3elowS0ZaZUwvVW5zQ3h2SWtCSlZpaStwOTZsSWJXajFpVGNNNm80U2dzalhFNVYxQ1hDQzdJNXdkcXhhblJ3QVE9CnRydXN0ZWQgY29tbWVudDogdGltZXN0YW1wOjEJZmlsZTptZXRhZGF0YS5qc29uCXZlcnNpb246NwozU0RhaVVnZWhqME9XVlRIdUVYU3VxbEJkbzRHZjhRZ2V4Q0JvZVJHZFlaV1Yxc1UxUjliSXQ4Rmd4VzBiU3E1cEprVG5ZQXdBRTZ0Q1hvUzJqTUZDZz09Cg==";
+    const KEY_A: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDgyMDJCRjM4RTc3MTZBQUQKUldTdGFuSG5PTDhDZ2hmbW4wWTdyS2xaSjVNSVVDbXdRQ1BOeE9zNkJyMWpGVjhjb0Z5elRqUFQK";
+    const KEY_B: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEREN0U5M0YxRDNBRjdEN0YKUldSL2ZhL1Q4Wk4rM2RWc3kwMXR3M0g3U1o5Tnl2Und1WjZDcjdpelRHajF2SEtZaTF4R3V3b2wK";
+    const SIG_7_A: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IHVudHJ1c3RlZApSVVN0YW5Ibk9MOENncmV3M2hSMC82cTBBNU5POUlYN0pZQmhIcWxmOG9XTERDZERvMll5czRJWk1aWUJyaXBBL25KUFpYb1lpMXVtc0hRdWNGOGR0RGVzNmlIb3J1NGREUWs9CnRydXN0ZWQgY29tbWVudDogdGltZXN0YW1wOjEJZmlsZTptZXRhZGF0YS5qc29uCXZlcnNpb246NwpQZlZaQmJPNjRVeU84N0cvZnkzUXIxaUpPbXNyTG5DQ1BML1JFaWtRWkJhU1d0dVBLZ1U4RUxtZjFoNnphbEloL3NTOWZ0cWRkcGZPWjdKaHhLcXNDUT09Cg==";
+    const SIG_6_A: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IHVudHJ1c3RlZApSVVN0YW5Ibk9MOENnaTJzNW1tR1Rlczg1ZDdGZnhCYm1id1p1ZVJCVTE4UVNLa0lzVkovdVljcmxzeEdZQjRSSm1hNCtyTDhPL3pmZnNOSTVWYzAxdktLd0RST3J0dlMzZ0E9CnRydXN0ZWQgY29tbWVudDogdGltZXN0YW1wOjEJZmlsZTptZXRhZGF0YS5qc29uCXZlcnNpb246NgoxdHJXTzZ3Wi9POEYwRVlFL0hFNldITHFTNGo3eTZvNzExVXNBYjN2KytaYUVaNmZtNTdaK2FaQ25oWm9xK2E5S2dFRnAxdHhVOWhKOG1CMnZoMVJCdz09Cg==";
+    const SIG_7_B: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IHVudHJ1c3RlZApSVVIvZmEvVDhaTiszUjV0TzR0ZU5FV2pRY0NyVDBzbFlrRDhRaWswb3ZnaXV1aGZUTE85bENaTkNuUHRWQnVUOEVnejZlMFlNSElFemI3djhCcHFTVlhKS09wQ3hnUm1rUWM9CnRydXN0ZWQgY29tbWVudDogdGltZXN0YW1wOjEJZmlsZTptZXRhZGF0YS5qc29uCXZlcnNpb246NwpnQVFoTkpPYXA1NHhWNTd6eWVjbG9kNHhkVGZFRXdnLys1SDNoNXRveHV1UWJHZmo1b0ZIWkthVXVXU05hZ0dISDJsSEE4amtPUkhOTWd1OExqREJBdz09Cg==";
+    // A publication from before `model_hy` (revision 7, `model` only), signed by another throwaway key.
+    const LEGACY_BODY: &[u8] = br#"{"revision":7,"model":{"latest_version":"1.1.0","download_url":"https://example.invalid/model.gguf","release_notes":"test model","sha256":"aa"},"dictionary":{"version":"1.0.6","updated_at":"2026-03-08","sha256":"ec162304d9e0845a552e329f270d0f85be6bf453d2fb904eeec68f0cd2f81257"}}"#;
+    const LEGACY_KEY: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDEyM0EzNEMxRkU1RjEzNTUKUldSVkUxLyt3VFE2RWxFcjNsMzhMVGJIekpzTDMwVWlDZktzM3VQelZZS2o4eHJlcWpXajRCUncK";
+    const LEGACY_SIG_7: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IHVudHJ1c3RlZApSVVJWRTEvK3dUUTZFbDZHZWUrNTMvd3Z0ZGdVd3BPTFdCN2hwcVpWVjVrOURVZGFFa3BONGxvVVAvU3pjWTNhOGZzNTZlNHEySndQYnhmMnJpaTFOSVhBR3VYTEtpN1dDQTA9CnRydXN0ZWQgY29tbWVudDogdGltZXN0YW1wOjEJZmlsZTptZXRhZGF0YS5qc29uCXZlcnNpb246NwpIUVhKbXBYZmxzTktCKzZlSjRqQkhlWHROV1VKK3ROVDI4TXFkSGZ0N1hjZEgyVlhCLzBzbFBCZlZUdmhtSjJuQWxGMEo4ZG54NldFR2VlcmE1QWJEZz09Cg==";
 
     #[test]
     fn metadata_signed_by_a_trusted_key_for_its_revision_is_accepted_and_read() {
         let metadata = verify_metadata(BODY, SIG_7_A, &[KEY_A], 0).unwrap();
         assert_eq!(metadata.revision, 7);
-        assert_eq!(metadata.model.latest_version, "1.1.0");
-        assert_eq!(metadata.model.sha256, "aa");
+        assert_eq!(metadata.model.latest_version, "2.0.0");
+        assert_eq!(metadata.model.sha256, "bb");
         assert_eq!(metadata.dictionary.version, "1.0.6");
+    }
+
+    #[test]
+    fn this_app_installs_the_model_hy_entry_not_the_one_older_apps_read() {
+        // This app sends Hy-MT3's prompt: `model_hy` becomes the model it installs and offers; the
+        // `model` entry (Gemma, for 0.6.2-0.6.6) is not used. Nothing downstream reads `model_hy`.
+        let metadata = verify_metadata(BODY, SIG_7_A, &[KEY_A], 0).unwrap();
+        assert_eq!(metadata.model.latest_version, "2.0.0");
+        assert_eq!(
+            metadata.model.download_url,
+            "https://example.invalid/model-hy.gguf"
+        );
+        assert_eq!(metadata.model.release_notes, "test hy model");
+        assert!(metadata.model_hy.is_none());
+        assert_eq!(
+            model_source(&metadata).unwrap().url,
+            "https://example.invalid/model-hy.gguf"
+        );
+    }
+
+    #[test]
+    fn a_signed_publication_without_model_hy_names_no_model_for_this_app() {
+        // Correctly signed, but from before `model_hy`: its `model` is Gemma, which this app cannot
+        // prompt, so the publication is refused (no model and no dictionary update) rather than
+        // offering Gemma.
+        assert_eq!(
+            verify_metadata(LEGACY_BODY, LEGACY_SIG_7, &[LEGACY_KEY], 0).unwrap_err(),
+            MetadataError::NoModelForThisApp
+        );
+        assert_eq!(
+            accept_metadata(LEGACY_BODY, Some(LEGACY_SIG_7), &[LEGACY_KEY], 0).unwrap_err(),
+            MetadataError::NoModelForThisApp
+        );
+        // The signature is still checked first: the same body under another key is a signature error.
+        assert!(matches!(
+            verify_metadata(LEGACY_BODY, LEGACY_SIG_7, &[KEY_A], 0),
+            Err(MetadataError::Signature(_))
+        ));
     }
 
     #[test]
@@ -606,9 +670,44 @@ mod tests {
         // dictionary's hash): it must parse the way the app will parse the published files.
         let source = include_str!("../../../metadata/metadata.json");
         let metadata: resonance_types::GistMetadata = serde_json::from_str(source).unwrap();
-        assert!(!metadata.model.download_url.is_empty());
-        assert_eq!(metadata.model.sha256.len(), 64, "a SHA-256 in hex");
         assert!(!metadata.dictionary.version.is_empty());
+
+        // `model` is what 0.6.2-0.6.6 read, and it stays the Gemma entry they can prompt (D-38): an
+        // edit that "tidies" it into Hy's fails here.
+        assert_eq!(metadata.model.latest_version, "1.1.0");
+        assert_eq!(
+            metadata.model.download_url,
+            "https://huggingface.co/enjay27/TranslateGemma-Blue-Protocol-Translator-JA-KO/resolve/main/translategemma-4b-it-blueprotocol-ja2ko-q4_k_m.gguf"
+        );
+        assert_eq!(
+            metadata.model.sha256,
+            "7dc18e6bd8d3d7404f63e8996bb6d44bf35256a20406c1105e37c2424b96847d"
+        );
+
+        // `model_hy` is what this app reads: the fine-tuned Hy-MT3-1.8B (MT3-3b's r2).
+        let hy = metadata
+            .model_hy
+            .as_ref()
+            .expect("the source names model_hy");
+        assert!(crate::download::model_speaks_hy_prompt(&hy.latest_version));
+        assert!(
+            hy.download_url.starts_with("https://")
+                && hy
+                    .download_url
+                    .ends_with("/hy-mt3-1.8b-r2-blueprotocol-ja2ko-q4_k_m.gguf"),
+            "{}",
+            hy.download_url
+        );
+        assert_eq!(hy.sha256.len(), 64, "a SHA-256 in hex");
+        assert!(hy
+            .sha256
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)));
+        // What this app installs from the published file is that entry.
+        let mut published: serde_json::Value = serde_json::from_str(source).unwrap();
+        published["revision"] = 1.into();
+        let picked = pick_model_for_this_app(serde_json::from_value(published).unwrap()).unwrap();
+        assert_eq!(picked.model.sha256, hy.sha256);
 
         let dictionary = crate::text::Dictionary::from_json_str(include_str!(
             "../../../metadata/custom_dict.json"
@@ -637,6 +736,7 @@ mod tests {
                 found: "bb".into(),
             },
             MetadataError::DictionaryUnreadable("not an object".into()),
+            MetadataError::NoModelForThisApp,
         ];
         for error in errors {
             let text = error.to_string();
