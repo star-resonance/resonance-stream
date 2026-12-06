@@ -38,13 +38,22 @@ def feed_json(version: str, url: str, signature: str, notes: str = "") -> str:
 
 
 def metadata_json(model_url: str = "http://127.0.0.1:1/model.gguf", *, revision: int = 0, dictionary_sha256: str = "",
-                  dictionary_version: str = "runbook-mock", model_sha256: str = "") -> str:
+                  dictionary_version: str = "runbook-mock", model_sha256: str = "", legacy_publication: bool = False) -> str:
     """The published `metadata.json` (`GistMetadata`): the `app` entry is ignored by the app and left out. With a `revision`
-    (and the dictionary's SHA-256) it is the signed kind `metadata.yml` publishes; without, the old gist's shape."""
+    (and the dictionary's SHA-256) it is the signed kind `metadata.yml` publishes; without, the old gist's shape.
+
+    The app reads `model_hy` (D-38: the model by prompt generation) and installs it as its model; `model` is the frozen entry only
+    0.6.x reads, here unreachable and with no hash, so an app that reads it fails visibly. `legacy_publication=True` leaves `model_hy`
+    out, as a file published before D-38 was: the app refuses it (`NoModelForThisApp`)."""
     out: dict = {}
     if revision:
         out["revision"] = revision
-    out["model"] = {"latest_version": "runbook-mock", "download_url": model_url, "release_notes": "", "sha256": model_sha256}
+    if legacy_publication:
+        out["model"] = {"latest_version": "runbook-mock", "download_url": model_url, "release_notes": "", "sha256": model_sha256}
+    else:
+        out["model"] = {"latest_version": "runbook-mock", "download_url": "http://127.0.0.1:1/gemma-frozen.gguf", "release_notes": "", "sha256": ""}
+        # 2.1.0 is the real entry's version; the app starts the translator only on a stored model of major >= 2 (`model_speaks_hy_prompt`)
+        out["model_hy"] = {"latest_version": "2.1.0", "download_url": model_url, "release_notes": "", "sha256": model_sha256}
     out["dictionary"] = {"version": dictionary_version, "updated_at": "2026-10-05"}
     if dictionary_sha256:
         out["dictionary"]["sha256"] = dictionary_sha256
@@ -216,14 +225,15 @@ class MockServer:
         self.exe_mode = "ok"
         self.model_bytes = b""
         self.model_mode = "ok"
-        self.model_url: str | None = None  # the model address the signed metadata names (None: this server's /model.gguf)
-        self.model_sha256 = ""  # the model SHA-256 the signed metadata names
+        self.model_url: str | None = None  # the model address the signed metadata's `model_hy` names (None: this server's /model.gguf)
+        self.model_sha256 = ""  # the model SHA-256 the signed metadata's `model_hy` names
         self.dictionary_text = '{"term": {"ボス": "보스"}}'  # what `/custom_dict.json` serves (the gist's custom dictionary)
         self.dictionary_override: str | None = None
         self.signer = signer
         self.foreign_signer = foreign_signer
         self.revision = 1
         self.metadata_mode = "ok"
+        self.legacy_publication = False  # True: the signed file has no `model_hy` (as before D-38); the app refuses it
         self._signatures: dict[tuple, str] = {}
         self._sign_lock = threading.Lock()
         self.hits: list[str] = []
@@ -265,7 +275,7 @@ class MockServer:
             return metadata_json(self.base_url + "/model.gguf")
         return metadata_json(self.model_url or self.base_url + "/model.gguf", revision=self.revision,
                              dictionary_sha256=hashlib.sha256(self.dictionary_text.encode("utf-8")).hexdigest(),
-                             model_sha256=self.model_sha256)
+                             model_sha256=self.model_sha256, legacy_publication=self.legacy_publication)
 
     def metadata_served(self) -> str:
         """What `/metadata.json` answers: the published text, or -- `tampered` -- that text changed after it was signed."""
