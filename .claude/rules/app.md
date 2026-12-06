@@ -31,11 +31,13 @@ paths:
 
 ## Updates and remote metadata
 
-- **Remote metadata:** a public gist (`downloader/gist.rs`) carries model/dictionary
-  versions and the custom dictionary; the app's own update comes from the newest stable
-  release's `latest.json` (see `.claude/rules/release.md`), checked against signing keys built into
-  the app. The gist's `app` entry is ignored by the app and kept only for copies that
-  predate the signed updater (the 0.6.0 bridge release). Public URLs, not secrets.
+- **Remote metadata:** a public gist (`downloader/gist.rs`) carries model/dictionary versions and the custom dictionary; the app's own
+  update comes from the newest stable release's `latest.json` (see `.claude/rules/release.md`), checked against signing keys built into
+  the app. The gist's `app` entry is ignored (kept for copies that predate the signed updater, the 0.6.0 bridge release). Public URLs, not secrets.
+- **The signed metadata's model is its `model_hy` entry (D-38):** `pick_model_for_this_app` (end of `verify_metadata`) moves it into
+  `model`; a file without it fails with `NoModelForThisApp` (no model, no dictionary update). Its own `model` key (Gemma 1.1.0) is for 0.6.2-0.6.6.
+- **A model swap is a new `metadata-v<N>` tag** (Kade pushes it on the merge commit, D-28), **never an edit of an existing tag:**
+  `model_hy` gets a new version number first (the update check compares with `!=`).
 
 ## Layout (src-tauri/)
 
