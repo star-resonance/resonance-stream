@@ -21,9 +21,10 @@ lazy_static! {
     static ref SPACE_BEFORE_PUNCT: Regex = Regex::new(r"\s+([.!?,~])").unwrap();
     static ref EXTRA_SPACES: Regex = Regex::new(r"\s+").unwrap();
     /// A placeholder as the model may hand it back: `[P3]`, but also `[P 3]`,
-    /// `[p3]` or full-width `［P3］`.
+    /// `[p3]`, full-width `［P3］`, and a bare `[3]` / `［3］` / `[ 3 ]`: Hy-MT3
+    /// r3 drops the `P` (resonance-lab#143).
     static ref PLACEHOLDER_PATTERN: Regex =
-        Regex::new(r"[\[［]\s*[Pp]\s*(\d+)\s*[\]］]").unwrap();
+        Regex::new(r"[\[［]\s*(?:[Pp]\s*)?(\d+)\s*[\]］]").unwrap();
 }
 
 /// Japanese brackets are shielded so the model keeps them as they are.
@@ -284,8 +285,8 @@ pub fn preprocess_with_nicknames(
     let mut masker = Masker::new(input);
 
     // A placeholder the player typed is shielded first, as itself and under a
-    // number of its own: the restore below reads `[P0]` (and `[ p0 ]`, `［P0］`)
-    // as the shield's, so left alone it would be swapped for a real term.
+    // number of its own: the restore below reads `[P0]` (and `[ p0 ]`, `［P0］`,
+    // a bare `[0]`) as the shield's, so left alone it would be swapped for a real term.
     masker.mask_regex(&PLACEHOLDER_PATTERN, |caps| caps[0].to_string());
 
     // 0. Emote tokens (display text, not Japanese)
@@ -334,7 +335,8 @@ pub fn postprocess_text(translated: &str, shield: &ShieldData) -> String {
     // 2. Strip leaked Hy special tokens (`<｜hy_Assistant｜>`, the eos text, ...)
     final_text = HY_TOKEN_PATTERN.replace_all(&final_text, "").to_string();
 
-    // Restore shielded words in one pass. Matching the whole `[P<n>]` token
+    // Restore shielded words in one pass. Matching the whole `[P<n>]` (or bare
+    // `[<n>]`) token
     // means [P1] can never eat part of [P10]; a number we never issued is
     // left as the model wrote it.
     final_text = PLACEHOLDER_PATTERN
