@@ -200,6 +200,19 @@ proptest! {
         prop_assert!(!restored.contains("[P"), "placeholder left: {restored:?} from {text:?}");
     }
 
+    /// A bare `[n]` (or `[P n]`) the player typed was shielded first, so it comes
+    /// back as typed whatever surrounds it. Passes before the restore reads a bare
+    /// form too: it keeps the shield and the restore from drifting apart.
+    #[test]
+    fn a_bare_bracket_number_the_player_typed_comes_back_whatever_surrounds_it(
+        text in "[\\[\\]0-9Pp \u{ff3b}\u{ff3d}]{0,12}",
+    ) {
+        let shield = preprocess_text(&text, &Dictionary::default(), None);
+        let restored = postprocess_text(&shield.masked_text, &shield);
+        let expected = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        prop_assert_eq!(restored, expected);
+    }
+
     /// The laughter reply is short and only ㅋ, whatever the line.
     #[test]
     fn a_laughter_reply_is_one_to_twelve_kieuk(text in "[wWｗＷ草笑 。～ぁ8a]{0,40}|\\PC{0,60}") {

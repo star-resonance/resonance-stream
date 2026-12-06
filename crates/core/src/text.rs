@@ -21,9 +21,10 @@ lazy_static! {
     static ref SPACE_BEFORE_PUNCT: Regex = Regex::new(r"\s+([.!?,~])").unwrap();
     static ref EXTRA_SPACES: Regex = Regex::new(r"\s+").unwrap();
     /// A placeholder as the model may hand it back: `[P3]`, but also `[P 3]`,
-    /// `[p3]` or full-width `［P3］`.
+    /// `[p3]`, full-width `［P3］`, and a bare `[3]` / `［3］` / `[ 3 ]`: Hy-MT3
+    /// r3 drops the `P` (resonance-lab#143).
     static ref PLACEHOLDER_PATTERN: Regex =
-        Regex::new(r"[\[［]\s*[Pp]\s*(\d+)\s*[\]］]").unwrap();
+        Regex::new(r"[\[［]\s*(?:[Pp]\s*)?(\d+)\s*[\]］]").unwrap();
 }
 
 /// Japanese brackets are shielded so the model keeps them as they are.
@@ -284,8 +285,8 @@ pub fn preprocess_with_nicknames(
     let mut masker = Masker::new(input);
 
     // A placeholder the player typed is shielded first, as itself and under a
-    // number of its own: the restore below reads `[P0]` (and `[ p0 ]`, `［P0］`)
-    // as the shield's, so left alone it would be swapped for a real term.
+    // number of its own: the restore below reads `[P0]` (and `[ p0 ]`, `［P0］`,
+    // a bare `[0]`) as the shield's, so left alone it would be swapped for a real term.
     masker.mask_regex(&PLACEHOLDER_PATTERN, |caps| caps[0].to_string());
 
     // 0. Emote tokens (display text, not Japanese)
@@ -334,7 +335,8 @@ pub fn postprocess_text(translated: &str, shield: &ShieldData) -> String {
     // 2. Strip leaked Hy special tokens (`<｜hy_Assistant｜>`, the eos text, ...)
     final_text = HY_TOKEN_PATTERN.replace_all(&final_text, "").to_string();
 
-    // Restore shielded words in one pass. Matching the whole `[P<n>]` token
+    // Restore shielded words in one pass. Matching the whole `[P<n>]` (or bare
+    // `[<n>]`) token
     // means [P1] can never eat part of [P10]; a number we never issued is
     // left as the model wrote it.
     final_text = PLACEHOLDER_PATTERN
@@ -925,6 +927,164 @@ mod tests {
         };
         let result = postprocess_text("[P10] [P1]", &shield);
         assert_eq!(result, "B A");
+    }
+
+    fn kade_dict() -> Dictionary {
+        Dictionary::from_json_str(r#"{"x": {"＠": "＠", "周回": "주회", "たくさん": "많이"}}"#)
+            .unwrap()
+    }
+
+    #[test]
+    fn kades_first_line_gets_its_terms_back_when_r3_drops_the_p() {
+        let shield = preprocess_text(
+            "ハード流月５周　＠４～H1D2私まで申請よろしくお願いします。",
+            &kade_dict(),
+            None,
+        );
+        assert_eq!(
+            shield.masked_text,
+            "ハード流月[P1]　[P0]４～H1D2私まで申請よろしくお願いします。"
+        );
+        assert_eq!(
+            postprocess_text(
+                "하드 유월 [1] [0] 4～ H1 D2 저까지 신청 부탁드립니다。",
+                &shield
+            ),
+            "하드 유월 ５주 ＠ 4～ H1 D2 저까지 신청 부탁드립니다。"
+        );
+    }
+
+    #[test]
+    fn kades_second_line_gets_its_terms_back_when_r3_drops_the_p() {
+        let shield = preprocess_text(
+            "3分チェイス周回　＠たくさん　50分に1回目出発",
+            &kade_dict(),
+            None,
+        );
+        assert_eq!(
+            shield.masked_text,
+            "3分チェイス[P1]　[P2][P0]　50分に[P3]目出発"
+        );
+        assert_eq!(
+            postprocess_text("3분 체이스 [1] [2] [0] 50분에 [3] 출발", &shield),
+            "3분 체이스 주회 ＠ 많이 50분에 1회 출발"
+        );
+    }
+
+    #[test]
+    fn a_bare_number_is_restored_in_every_spacing_and_width() {
+        let dict = Dictionary::from(HashMap::from([("火力".to_string(), "딜러".to_string())]));
+        let shield = preprocess_text("火力", &dict, None);
+        for m in ["[0]", "［0］", "[ 0 ]", "［ 0 ］"] {
+            assert_eq!(
+                postprocess_text(&format!("{m} 구합니다"), &shield),
+                "딜러 구합니다",
+                "model wrote {m:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_bare_number_this_line_never_issued_is_left_as_written() {
+        let dict = Dictionary::from(HashMap::from([("火力".to_string(), "딜러".to_string())]));
+        let shield = preprocess_text("火力", &dict, None);
+        assert_eq!(
+            postprocess_text("안녕 [1] ［9］ [ 7 ]", &shield),
+            "안녕 [1] ［9］ [ 7 ]"
+        );
+        assert_eq!(postprocess_text("[0]", &empty_shield()), "[0]");
+    }
+
+    #[test]
+    fn a_bare_number_the_player_typed_survives_unchanged() {
+        let dict = Dictionary::from(HashMap::from([("火力".to_string(), "딜러".to_string())]));
+        let shield = preprocess_text("[1]火力", &dict, None);
+        assert_eq!(shield.masked_text, "[P0][P1]");
+        assert_eq!(postprocess_text("[P0][P1]", &shield), "[1]딜러");
+        assert_eq!(postprocess_text("[0][1]", &shield), "[1]딜러");
+        for (typed, back) in [
+            ("［1］火力", "［1］딜러"),
+            ("[ 1 ]火力", "[ 1 ]딜러"),
+            ("火力[1]", "딜러[1]"),
+        ] {
+            let s = preprocess_text(typed, &dict, None);
+            assert_eq!(
+                postprocess_text(&s.masked_text, &s),
+                back,
+                "typed {typed:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_bare_number_never_eats_a_longer_one() {
+        let replacements: HashMap<String, String> = (0..=10)
+            .map(|n| (format!("[P{n}]"), format!("<{n}>")))
+            .collect();
+        let shield = ShieldData {
+            masked_text: String::new(),
+            replacements,
+        };
+        assert_eq!(postprocess_text("[1] and [10]", &shield), "<1> and <10>");
+        assert_eq!(postprocess_text("[10] [1]", &shield), "<10> <1>");
+        assert_eq!(
+            postprocess_text("[P10] [1] [P1] [10]", &shield),
+            "<10> <1> <1> <10>"
+        );
+        let only_one = ShieldData {
+            masked_text: String::new(),
+            replacements: HashMap::from([("[P1]".to_string(), "A".to_string())]),
+        };
+        assert_eq!(postprocess_text("[10]", &only_one), "[10]");
+    }
+
+    #[test]
+    fn a_restored_term_that_reads_like_a_placeholder_is_not_restored_again() {
+        let dict = Dictionary::from(HashMap::from([
+            ("火力".to_string(), "[0]".to_string()),
+            ("盾".to_string(), "탱커".to_string()),
+        ]));
+        let shield = preprocess_text("火力盾", &dict, None);
+        assert_eq!(postprocess_text("[P0] [P1]", &shield), "[0] 탱커");
+    }
+
+    #[test]
+    fn a_typed_bare_number_is_not_laughter_and_a_bare_reply_is_restored() {
+        let typed = preprocess_text("[1]草", &Dictionary::default(), None);
+        assert_eq!(laughter_reply(&typed.masked_text), None);
+
+        let shield = shield_for("（笑）", &HashMap::new());
+        let mut calls = 0;
+        let got = translate_masked(&shield, &mut TranslationCache::new(8), |_| {
+            calls += 1;
+            Ok("[0]ㅋㅋ[1]".to_string())
+        });
+        assert_eq!(got.as_deref(), Ok("（ㅋㅋ）"));
+        assert_eq!(calls, 1);
+
+        let pure = shield_for("草", &HashMap::new());
+        let got = translate_masked(&pure, &mut TranslationCache::new(8), |_| {
+            panic!("a laughter-only line never reaches the model")
+        });
+        assert_eq!(got.as_deref(), Ok("ㅋㅋㅋ"));
+    }
+
+    #[test]
+    fn a_reply_cached_without_the_p_is_restored_for_the_next_line() {
+        let names = HashMap::from([
+            ("たろう".to_string(), "Taro".to_string()),
+            ("はなこ".to_string(), "Hanako".to_string()),
+        ]);
+        let first = shield_for("たろうさん", &names);
+        let second = shield_for("はなこさん", &names);
+        let mut cache = TranslationCache::new(8);
+        let got = translate_masked(&first, &mut cache, |_| Ok("[0]님".to_string()));
+        assert_eq!(got.as_deref(), Ok("Taro님"));
+        let got = translate_masked(&second, &mut cache, |_| {
+            panic!("the second line is served from the cache")
+        });
+        assert_eq!(got.as_deref(), Ok("Hanako님"));
+        assert_eq!(cache.get(&first.masked_text), Some("[0]님".to_string()));
     }
 
     /// Hy-MT3's special tokens as text (resonance-lab contract, section 0).

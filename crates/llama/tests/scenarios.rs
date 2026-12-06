@@ -67,6 +67,24 @@ fn names_and_dictionary_terms_go_out_masked_and_come_back() {
 }
 
 #[test]
+fn names_and_dictionary_terms_go_out_masked_and_come_back_when_the_model_drops_the_p() {
+    let llama = MockLlama::start();
+    llama.content("[0]님, [1] 가자");
+    let mut harness = Harness::new(&llama);
+    harness.translator.dictionary =
+        Dictionary::from_json_str(r#"{"boss": {"銀なぽ": "은나포"}}"#).unwrap();
+
+    let rows = harness.run(&packets(&[
+        chat(1, 100, "たろう", "gg").frame(),
+        chat(2, 101, "はなこ", "たろうさん、銀なぽ行こう").frame(),
+    ]));
+
+    // The prompt is unchanged: it still sends `[P<n>]`.
+    assert_eq!(llama.prompted_lines(), ["[P0]さん、[P1]行こう"]);
+    assert_eq!(rows[1].translated.as_deref(), Some("Tarou님, 은나포 가자"));
+}
+
+#[test]
 fn model_noise_is_cleaned_from_the_translation() {
     let llama = MockLlama::start();
     // Leaked Hy tokens, a re-cased and re-spaced placeholder.

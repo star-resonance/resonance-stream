@@ -19,3 +19,15 @@ masked: [P0][P1]
   [P0] -> [P1]
   [P1] -> 딜러
 restored: [P1]딜러
+
+in:       [1]火力
+masked: [P0][P1]
+  [P0] -> [1]
+  [P1] -> 딜러
+restored: [1]딜러
+
+in:       火力[1]
+masked: [P1][P0]
+  [P0] -> [1]
+  [P1] -> 딜러
+restored: 딜러[1]
