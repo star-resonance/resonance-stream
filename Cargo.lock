@@ -4856,7 +4856,7 @@ dependencies = [
 
 [[package]]
 name = "resonance-core"
-version = "0.6.2"
+version = "0.7.0"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -4880,11 +4880,11 @@ dependencies = [
 
 [[package]]
 name = "resonance-frame"
-version = "0.6.2"
+version = "0.7.0"
 
 [[package]]
 name = "resonance-ingame"
-version = "0.6.2"
+version = "0.7.0"
 dependencies = [
  "ilhook",
  "resonance-frame",
@@ -4894,7 +4894,7 @@ dependencies = [
 
 [[package]]
 name = "resonance-llama"
-version = "0.6.2"
+version = "0.7.0"
 dependencies = [
  "etherparse",
  "reqwest 0.12.28",
@@ -4906,7 +4906,7 @@ dependencies = [
 
 [[package]]
 name = "resonance-stream"
-version = "0.6.2"
+version = "0.7.0"
 dependencies = [
  "chrono",
  "crossbeam-channel",
@@ -4941,7 +4941,7 @@ dependencies = [
 
 [[package]]
 name = "resonance-stream-ui"
-version = "0.6.2"
+version = "0.7.0"
 dependencies = [
  "chrono",
  "console_error_panic_hook",
@@ -4960,7 +4960,7 @@ dependencies = [
 
 [[package]]
 name = "resonance-types"
-version = "0.6.2"
+version = "0.7.0"
 dependencies = [
  "serde",
  "serde_json",
