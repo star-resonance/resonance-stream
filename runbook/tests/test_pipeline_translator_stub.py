@@ -61,13 +61,6 @@ def test_a_translator_that_follows_the_rules_passes_every_row(env, tmp_path):
     assert "literal <bos> in the prompt text: 1" in got["TS-prompt"].evidence
 
 
-def test_a_folder_with_no_model_version_keeps_the_translator_off(env, tmp_path, monkeypatch):
-    """The failed Candidate run: no stored Hy-MT3 version, so the app (here its stand-in) says Off twice and never starts."""
-    monkeypatch.setattr(translator_stub, "seed_model_version", lambda data: None)
-    rec, got = run(env, tmp_path)
-    assert got["TS-ready"].status == "fail" and "states ['Off', 'Off']" in got["TS-ready"].evidence, rec.report()
-
-
 @pytest.mark.parametrize("bug, failing", [
     ("no-catchup", {"TS-catchup"}),
     ("no-restart", {"TS-restart"}),

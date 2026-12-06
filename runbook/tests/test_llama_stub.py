@@ -9,10 +9,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from runbook.llama_stub import LlamaStub, source_of  # noqa: E402
 
-BOS, USER, ASSISTANT = "<｜hy_begin▁of▁sentence｜>", "<｜hy_User｜>", "<｜hy_Assistant｜>"  # crates/core/src/text.rs
-TASK = "Translate the following text into Korean. Note that you should only output the translated result without any additional explanation:"
-HINTED_TASK = TASK.replace("should only", "must ONLY")
-PROMPT = f"{BOS}{USER}{TASK}\n\nこんにちは{ASSISTANT}"
+PROMPT = ("<bos><start_of_turn>user\nYou are a professional translator.\n"
+          "Please translate the following Japanese text into Korean:\nこんにちは<end_of_turn>\n<start_of_turn>model\n")
 
 
 def get(url):
@@ -32,20 +30,9 @@ def post(url, body):
         return e.code, json.loads(e.read())
 
 
-def test_the_source_line_is_what_the_hy_prompt_holds():
-    assert source_of(f"{BOS}{USER}{TASK}\n\n今日はどこ行く？{ASSISTANT}") == "今日はどこ行く？"
-    assert source_of(f"{BOS}{USER}{TASK}\n\n[P0]に行く{ASSISTANT}") == "[P0]に行く"
-    hinted = (f"{BOS}{USER}Reference the following translations:\nナイトメア translates to 나이트메어\n\n"
-              f"{HINTED_TASK}\n\nナイトメアが来た{ASSISTANT}")
-    assert source_of(hinted) == "ナイトメアが来た"
+def test_the_source_line_is_what_follows_the_instruction():
+    assert source_of(PROMPT) == "こんにちは"
     assert source_of("no instruction here") == ""
-
-
-def test_the_reply_to_a_hy_prompt_is_the_canned_translation_of_its_line():
-    with LlamaStub() as stub:
-        stub.translations["こんにちは"] = "안녕하세요"
-        status, body = post(stub.url + "/completion", {"prompt": PROMPT})
-        assert status == 200 and body["content"].strip() == "안녕하세요"
 
 
 def test_health_is_503_while_loading_then_200():

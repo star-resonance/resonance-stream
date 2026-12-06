@@ -2,14 +2,13 @@
 
 The app is started with `--llama-url` at a stand-in llama-server (`runbook/llama_stub.py`: the same endpoints and replies, nothing behind them),
 the translator is started over the bridge (`start-translator`), Japanese chat is replayed, and what the app does is read from its events and
-from what the stand-in received. The rows start on a folder with a model of this app's generation, as the setup wizard leaves it
-(`seed_model_version`: with no Hy-MT3 model stored the app keeps the translator Off). Rows:
+from what the stand-in received. Rows:
 
   TS-ready      the translator goes Starting -> Loading Model -> Active, asking /health until it says it is up (the app starts the
                 translator itself at start-up when `use_translation` is on; `start-translator` is then a no-op)
   TS-translate  a Japanese line gets its translation (`translation-event`, and the row in the chat log); a line that is not Japanese is not sent
-  TS-prompt     what the server was sent is Hy-MT3's prompt: one user turn holding the line, ends by opening the assistant's turn, begins with
-                the begin token exactly once, and has the sampling settings (stream off, the stop token, an output limit)
+  TS-prompt     what the server was sent is one user turn holding the line, ends by opening the model's turn, and has the sampling settings
+                (stream off, stop tokens, an output limit). Also reported, not judged: how many literal `<bos>` the prompt text holds (K8)
   TS-restart    three lines in a row that the server cannot answer (HTTP 500) restart the translator: Restarting, then Active again
   TS-catchup    the lines that failed are translated after the restart, not lost
   TS-log-quiet  the system log has no "Polling .../health" line (the health wait is quiet there)
@@ -66,8 +65,6 @@ from runbook.llama_stub import LlamaStub, source_of
 
 GREETING, THANKS, ENGLISH = "こんにちは", "ありがとうございました", "Hello from an English speaker"
 CANNED = {GREETING: "안녕하세요", THANKS: "감사합니다"}
-HY_BOS, HY_USER, HY_ASSISTANT = "<｜hy_begin▁of▁sentence｜>", "<｜hy_User｜>", "<｜hy_Assistant｜>"  # Hy-MT3's tokens, as the app sends them
-HY_EOS = "<｜hy_place▁holder▁no▁2｜>"  # crates/core/src/text.rs: the stop token
 LOADING_S = 3.0
 LATER = ["おはよう", "こんばんは", "お疲れさま", "よろしくお願いします", "がんばって"]
 LATER_LIMIT = 3
@@ -84,19 +81,6 @@ WAIT_S = 60.0  # how long a run waits for a state or a translation it expects be
 def line(text: str, seq: int, ts: int, delay_ms: int = 100) -> str:
     return json.dumps({"delay_ms": delay_ms, "channel": "GUILD", "nickname": "Tester", "uid": 4242, "level": 60,
                        "timestamp": ts, "sequence_id": seq, "text": text}, ensure_ascii=False)
-
-
-def seed_model_version(data: Path) -> None:
-    """Gives the folder the model version a setup wizard (or the update dialog's model download) leaves: the app starts the translator
-    only when the stored `current_model_version` is of a Hy-MT3 generation (major >= 2, `model_speaks_hy_prompt`, D-38); on `0.0.0`
-    it stays Off. The file is written only when absent, so the `reload` run keeps what the app saved."""
-    path = Path(data) / "config" / "metadata.json"
-    if path.exists():
-        return
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"current_model_version": mockfeed.MODEL_HY_VERSION, "current_dict_version": "0.0.0", "ignored_app_version": None,
-                                "ignored_model_version": None, "last_update_check": 0, "accepted_revision": 0, "current_dict_sha256": "",
-                                "current_dict_revision": 0}), encoding="utf-8")
 
 
 class TranslatorStub:
@@ -205,12 +189,12 @@ class TranslatorStub:
 
         prompt = str(stub.requests[0].get("prompt", "")) if stub.requests else ""
         request = stub.requests[0] if stub.requests else {}
-        ok = (prompt.startswith(HY_BOS + HY_USER) and prompt.endswith(HY_ASSISTANT) and prompt.count(HY_USER) == 1
-              and prompt.count(HY_BOS) == 1 and source_of(prompt) in (GREETING, THANKS)
-              and request.get("stream") is False and HY_EOS in (request.get("stop") or [])
+        ok = (prompt.startswith("<bos><start_of_turn>user\n") and prompt.endswith("<end_of_turn>\n<start_of_turn>model\n")
+              and prompt.count("<start_of_turn>user") == 1 and source_of(prompt) in (GREETING, THANKS)
+              and request.get("stream") is False and "<end_of_turn>" in (request.get("stop") or [])
               and 1 <= int(request.get("n_predict") or 0) <= 512)
         self.rec.auto("TS-prompt", "the prompt is one user turn with the line and ends by opening the model's turn; sampling settings are set", ok,
-                      f"literal <bos> in the prompt text: {prompt.count(HY_BOS)} (Hy-MT3's begin token; llama.cpp must not add a second); "
+                      f"literal <bos> in the prompt text: {prompt.count('<bos>')} (K8: llama.cpp may add its own); "
                       f"stream={request.get('stream')} stop={request.get('stop')} n_predict={request.get('n_predict')}; prompt starts {prompt[:40]!r}")
 
         stub.completion_mode = "error"
@@ -258,27 +242,12 @@ class TranslatorStub:
         if config is not None:
             (data / "config").mkdir(parents=True, exist_ok=True)
             (data / "config" / "config.json").write_text(json.dumps(config), encoding="utf-8")
-        seed_model_version(data)
         events = bridge.Serve(exe.parent / f"{label}-events.jsonl")
         self._serves.append(events)
         args = mockfeed.flag_args(data, exe.parent / f"{label}-status.json", log_file=exe.parent / f"{label}.log", fresh=False, translator=True,
                                   extra=("--no-update-check", "--llama-url", stub.url, "--bridge-url", events.url, *extra))
         mockfeed.start_app(exe, args)
-        if not bridge.wait_started(events, exe.parent / f"{label}.log", label=f"the app ({label})"):
-            return None
-        self.await_commands(events)
-        return events
-
-    @staticmethod
-    def await_commands(events: bridge.Serve) -> None:
-        """The app says `app-started` before it has subscribed to the commands (the connection thread subscribes as the status goes
-        `online`), and a command sent before that is lost: wait for `online`, then a moment for the subscription to reach the broker.
-        With the translator really starting (the folder holds a Hy-MT3 model) the first `start-translator` met this race."""
-        try:
-            events.expect("rs/app/status", "online", timeout=15)
-        except RuntimeError:
-            return  # the first command will say what is wrong
-        time.sleep(1)
+        return events if bridge.wait_started(events, exe.parent / f"{label}.log", label=f"the app ({label})") else None
 
     @staticmethod
     def leave(events: bridge.Serve) -> bool:

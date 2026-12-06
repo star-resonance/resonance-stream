@@ -15,10 +15,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from runbook import mockfeed  # noqa: E402
 
 
-def test_the_mock_publishes_the_version_the_seed_stores():
-    assert json.loads(mockfeed.metadata_json())["model_hy"]["latest_version"] == mockfeed.MODEL_HY_VERSION == "2.1.0"
-
-
 def sha(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 

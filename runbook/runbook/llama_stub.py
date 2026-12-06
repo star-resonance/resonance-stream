@@ -3,7 +3,7 @@
 `GET /health` answers 200 `{"status":"ok"}` once "loaded" and 503 `{"error":{"code":503,"message":"Loading model",...}}` before that, as llama-server does
 while it loads a model. `POST /completion` (the native endpoint, not the OpenAI one) answers `{"content": ..., "stop": true, "tokens_predicted": ...,
 "timings": ...}` for a request with a `prompt`; anything else is the 404 llama-server gives. Every request body is kept (`requests`), so a test can check
-what the app actually sent (the prompt is Hy-MT3's, `crates/core/src/text.rs`; `source_of` reads the chat line out of it). Behaviour, changeable while it runs:
+what the app actually sent. Behaviour, changeable while it runs:
 
     health_mode      ok | loading (503 for `loading_seconds` after the FIRST /health request -- the app's first poll is when a real
                      server would have begun loading -- then ok) | down (503 always)
@@ -19,20 +19,17 @@ import json
 import threading
 import time
 
-TASK_MARK = "Translate the following text into Korean."  # crates/core/src/text.rs: Hy-MT3's task sentence (a hinted prompt says "must ONLY" later in it)
-ASSISTANT = "<｜hy_Assistant｜>"  # opens the model's turn: the line ends where it starts
+SOURCE_MARK = "Please translate the following Japanese text into Korean:\n"
+TURN_END = "<end_of_turn>"
 
 
 def source_of(prompt: str) -> str:
-    """The chat line a Hy-MT3 prompt asks to translate: what follows the blank line after the task sentence, up to the assistant tag. A hinted prompt
-    (`Reference the following translations:` first) holds the same line the same way."""
-    start = prompt.find(TASK_MARK)
+    """The chat line a prompt asks to translate: what follows the instruction, up to the end of the user turn."""
+    start = prompt.find(SOURCE_MARK)
     if start < 0:
         return ""
-    blank = prompt.find("\n\n", start)
-    if blank < 0:
-        return ""
-    return prompt[blank + 2:].split(ASSISTANT, 1)[0]
+    text = prompt[start + len(SOURCE_MARK):]
+    return text.split(TURN_END, 1)[0]
 
 
 def error_body(code: int, message: str, kind: str) -> bytes:
