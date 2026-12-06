@@ -55,16 +55,6 @@ pub fn start(app: &AppHandle) {
     let (client, mut connection) = Client::new(options, QUEUE);
 
     let _ = CLIENT.set(client.clone());
-    // Queued until the connection is up. A second one with another pid is a restart (after an update).
-    publish_event(
-        wire::APP_STARTED_EVENT,
-        serde_json::json!({
-            "pid": std::process::id(),
-            "version": env!("CARGO_PKG_VERSION"),
-            "exe": std::env::current_exe().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default(),
-        }),
-    );
-
     // Events: heard on any target, published in the order they arrive.
     for name in EVENT_NAMES {
         app.listen_any(name, move |event| {
@@ -85,14 +75,14 @@ pub fn start(app: &AppHandle) {
 
     std::thread::spawn(move || {
         log::info!("[Bridge] Using the broker at {host}:{port}");
+        let mut handshake = wire::Handshake::new();
         for notification in connection.iter() {
             match notification {
                 Ok(Event::Incoming(Packet::ConnAck(_))) => {
                     log::info!("[Bridge] Connected");
-                    let _ =
-                        client.try_publish(wire::STATUS_TOPIC, QoS::AtLeastOnce, true, "online");
-                    let _ = client.try_subscribe(wire::COMMAND_FILTER, QoS::AtLeastOnce);
+                    run(&client, handshake.on_connack());
                 }
+                Ok(Event::Incoming(Packet::SubAck(_))) => run(&client, handshake.on_suback(true)),
                 Ok(Event::Incoming(Packet::Publish(publish))) => {
                     let _ = commands.send((publish.topic, publish.payload.to_vec()));
                 }
@@ -104,6 +94,29 @@ pub fn start(app: &AppHandle) {
             }
         }
     });
+}
+
+/// Does what the handshake asks for. Publishing and subscribing only queue; a full queue drops the request.
+fn run(client: &Client, actions: Vec<wire::Action>) {
+    for action in actions {
+        match action {
+            wire::Action::Subscribe => {
+                let _ = client.try_subscribe(wire::COMMAND_FILTER, QoS::AtLeastOnce);
+            }
+            // A second one with another pid is a restart (after an update).
+            wire::Action::PublishAppStarted => publish_event(
+                wire::APP_STARTED_EVENT,
+                serde_json::json!({
+                    "pid": std::process::id(),
+                    "version": env!("CARGO_PKG_VERSION"),
+                    "exe": std::env::current_exe().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default(),
+                }),
+            ),
+            wire::Action::PublishOnline => {
+                let _ = client.try_publish(wire::STATUS_TOPIC, QoS::AtLeastOnce, true, "online");
+            }
+        }
+    }
 }
 
 /// Publishes an event the app raises itself (`update-state`, `app-started`), as it would a UI event.
