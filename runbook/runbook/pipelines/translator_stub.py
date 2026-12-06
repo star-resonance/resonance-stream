@@ -271,14 +271,12 @@ class TranslatorStub:
 
     @staticmethod
     def await_commands(events: bridge.Serve) -> None:
-        """The app says `app-started` before it has subscribed to the commands (the connection thread subscribes as the status goes
-        `online`), and a command sent before that is lost: wait for `online`, then a moment for the subscription to reach the broker.
-        With the translator really starting (the folder holds a Hy-MT3 model) the first `start-translator` met this race."""
+        """Wait for `online`: the app publishes it (and `app-started`) only after the broker acknowledged its subscription to the
+        commands, so a command sent after it is heard."""
         try:
             events.expect("rs/app/status", "online", timeout=15)
         except RuntimeError:
             return  # the first command will say what is wrong
-        time.sleep(1)
 
     @staticmethod
     def leave(events: bridge.Serve) -> bool:
