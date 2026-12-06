@@ -67,6 +67,8 @@ jobs:
         run: bash .github/scripts/metadata-lib.test.sh
       - name: test-branch guard helper
         run: bash .github/scripts/branch-guard.test.sh
+      - name: smoke path filter helper
+        run: bash .github/scripts/smoke-relevant.test.sh
       - name: in-game DLL packaging check
         run: bash .github/scripts/check-ingame-package.test.sh
 
