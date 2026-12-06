@@ -72,7 +72,7 @@ pub enum Action {
     PublishOnline,
 }
 
-/// The order of the app's first messages on every connection, as a pure state machine the connection thread drives:
+/// The order of the app's first messages on every connection (subscribe, wait for the SUBACK, then announce), as a pure state machine the connection thread drives:
 /// feed it `ConnAck` and `SubAck`, run the actions it returns.
 #[derive(Debug, Default)]
 pub struct Handshake {
@@ -88,22 +88,26 @@ impl Handshake {
     }
 
     /// The broker accepted the connection (every connection: the session is clean, so nothing is subscribed yet).
+    /// Only subscribes: nothing is announced before the broker holds the subscription.
     pub fn on_connack(&mut self) -> Vec<Action> {
         self.subscribing = true;
+        vec![Action::Subscribe]
+    }
+
+    /// The broker answered the subscription; `granted` is false when it refused. Only now is it safe to announce:
+    /// a command a test sends after seeing `app-started` / `online` reaches a broker that has the subscription.
+    /// A refusal announces nothing; the next connection tries again.
+    pub fn on_suback(&mut self, granted: bool) -> Vec<Action> {
+        if !std::mem::take(&mut self.subscribing) || !granted {
+            return Vec::new();
+        }
         let mut actions = Vec::new();
         if !self.announced {
             self.announced = true;
             actions.push(Action::PublishAppStarted);
         }
         actions.push(Action::PublishOnline);
-        actions.push(Action::Subscribe);
         actions
-    }
-
-    /// The broker answered the subscription; `granted` is false when it refused.
-    pub fn on_suback(&mut self, _granted: bool) -> Vec<Action> {
-        self.subscribing = false;
-        Vec::new()
     }
 }
 

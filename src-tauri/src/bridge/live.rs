@@ -9,13 +9,17 @@
 //!   Commands run one at a time, in the order they came, on a task of the async
 //!   runtime: one that takes long never holds up the connection (its keep-alive).
 //!
+//! The order on every connection: subscribe to the commands, wait for the broker's
+//! SUBACK, and only then publish `app-started` (once per process) and the retained
+//! `online`, so a command sent right after either is heard (`resonance_core::bridge::Handshake`).
+//!
 //! A bridge that is slow or missing never blocks the app: publishing only queues
 //! (a full queue drops the message, with a warning), and the connection thread
 //! keeps retrying. Honoured only when the test flags are (`test_env::GATE_OPEN`);
 //! the payloads hold chat text, which is why the address must be loopback.
 
 use resonance_core::bridge::{self as wire, Command, EVENT_NAMES};
-use rumqttc::{Client, Event, LastWill, MqttOptions, Packet, QoS};
+use rumqttc::{Client, Event, LastWill, MqttOptions, Packet, QoS, SubscribeReasonCode};
 use serde_json::Value;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::OnceLock;
@@ -82,7 +86,19 @@ pub fn start(app: &AppHandle) {
                     log::info!("[Bridge] Connected");
                     run(&client, handshake.on_connack());
                 }
-                Ok(Event::Incoming(Packet::SubAck(_))) => run(&client, handshake.on_suback(true)),
+                Ok(Event::Incoming(Packet::SubAck(ack))) => {
+                    let granted = !ack.return_codes.is_empty()
+                        && ack
+                            .return_codes
+                            .iter()
+                            .all(|c| !matches!(c, SubscribeReasonCode::Failure));
+                    if granted {
+                        log::info!("[Bridge] Subscribed");
+                    } else {
+                        log::warn!("[Bridge] The broker refused the command subscription");
+                    }
+                    run(&client, handshake.on_suback(granted));
+                }
                 Ok(Event::Incoming(Packet::Publish(publish))) => {
                     let _ = commands.send((publish.topic, publish.payload.to_vec()));
                 }
