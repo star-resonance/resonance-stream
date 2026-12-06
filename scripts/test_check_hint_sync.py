@@ -56,7 +56,11 @@ class Check(unittest.TestCase):
     def run_case(self, **kw):
         with tempfile.TemporaryDirectory() as d:
             s, lab = build(d, **kw)
-            return c.check(s, lab), cli(s, lab)
+            try:
+                problems = c.check(s, lab)
+            except c.Missing:
+                problems = None
+            return problems, cli(s, lab)
 
     def test_all_equal(self):
         problems, code = self.run_case()
