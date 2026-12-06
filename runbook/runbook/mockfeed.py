@@ -37,6 +37,9 @@ def feed_json(version: str, url: str, signature: str, notes: str = "") -> str:
     }, ensure_ascii=False)
 
 
+MODEL_HY_VERSION = "2.1.0"  # the real `model_hy` entry's version; the app starts the translator only on a stored model of major >= 2
+
+
 def metadata_json(model_url: str = "http://127.0.0.1:1/model.gguf", *, revision: int = 0, dictionary_sha256: str = "",
                   dictionary_version: str = "runbook-mock", model_sha256: str = "", legacy_publication: bool = False) -> str:
     """The published `metadata.json` (`GistMetadata`): the `app` entry is ignored by the app and left out. With a `revision`
@@ -52,8 +55,7 @@ def metadata_json(model_url: str = "http://127.0.0.1:1/model.gguf", *, revision:
         out["model"] = {"latest_version": "runbook-mock", "download_url": model_url, "release_notes": "", "sha256": model_sha256}
     else:
         out["model"] = {"latest_version": "runbook-mock", "download_url": "http://127.0.0.1:1/gemma-frozen.gguf", "release_notes": "", "sha256": ""}
-        # 2.1.0 is the real entry's version; the app starts the translator only on a stored model of major >= 2 (`model_speaks_hy_prompt`)
-        out["model_hy"] = {"latest_version": "2.1.0", "download_url": model_url, "release_notes": "", "sha256": model_sha256}
+        out["model_hy"] = {"latest_version": MODEL_HY_VERSION, "download_url": model_url, "release_notes": "", "sha256": model_sha256}
     out["dictionary"] = {"version": dictionary_version, "updated_at": "2026-10-05"}
     if dictionary_sha256:
         out["dictionary"]["sha256"] = dictionary_sha256

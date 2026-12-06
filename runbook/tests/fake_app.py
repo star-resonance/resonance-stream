@@ -823,21 +823,41 @@ class App:
         self.tr_seq += 1
         self.event("translator-state", {"state": state, "message": message, "seq": self.tr_seq})
 
+    def model_speaks_hy_prompt(self) -> bool:
+        """owner.rs `installed_model_speaks_hy_prompt`: `--no-translator` passes; otherwise the stored `current_model_version` must be of
+        major >= 2 (`model_speaks_hy_prompt`, download.rs), else the translator stays Off with the app's text (the same event at start-up
+        and for the `start-translator` command)."""
+        if "no-translator" in self.flags:
+            return True
+        path = self.data_path("config", "metadata.json")
+        try:
+            installed = str(json.loads(path.read_text(encoding="utf-8")).get("current_model_version", "0.0.0")) if path else "0.0.0"
+        except (OSError, ValueError, AttributeError):
+            installed = "0.0.0"
+        head = installed.split(".")[0]
+        if head.isdigit() and int(head) >= 2 and installed.count(".") == 2:
+            return True
+        self.tr_state("Off", f"The translator was not started: the installed model ({installed}) is not the one this version translates with. "
+                             "Download the new model (update dialog or setup) to translate.")
+        return False
+
     def start_translator(self) -> str | None:
         if self.translator_on:
             return None
         if "llama-url" not in self.flags:
             return "no --llama-url: the stand-in only knows the stand-in server"
+        if not self.model_speaks_hy_prompt():
+            return None
         self.translator_on = True
         threading.Thread(target=self._translator, daemon=True).start()
         return None
 
     def ask(self, text: str) -> str | None:
         masked, restore = self.shield(text)
-        prompt = ("<bos><start_of_turn>user\nYou are a professional Japanese (ja) to Korean (ko) translator.\n"
-                  "Please translate the following Japanese text into Korean:\n" + masked + "<end_of_turn>\n<start_of_turn>model\n")
+        prompt = ("<｜hy_begin▁of▁sentence｜><｜hy_User｜>Translate the following text into Korean. Note that you should only output "
+                  "the translated result without any additional explanation:\n\n" + masked + "<｜hy_Assistant｜>")
         body = json.dumps({"prompt": prompt, "stream": False, "temperature": 0.1, "n_predict": max(64, len(text) * 3 + 32),
-                           "stop": ["<end_of_turn>", "<eos>"]}).encode()
+                           "stop": ["<｜hy_place▁holder▁no▁2｜>"]}).encode()
         request = urllib.request.Request(self.flags["llama-url"] + "/completion", data=body, headers={"Content-Type": "application/json"})
         try:
             with urllib.request.urlopen(request, timeout=self.request_timeout()) as r:  # noqa: S310 -- local stand-in
