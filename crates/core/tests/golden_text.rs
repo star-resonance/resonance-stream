@@ -180,6 +180,12 @@ fn the_prompt_and_the_request_the_model_gets() {
         ),
         ("half-width katakana", "ﾅｯﾎﾟいた"),
         ("the longest name hides a short one", "光盾型募集"),
+        // Glossary 2.5.1 (MT3-6c): expected hints from lab's match_hints.
+        (
+            "2.5.1: a long name hides its short form",
+            "金銀ナッポ周回しよう",
+        ),
+        ("2.5.1: a name and a placeholder", "ナイトメアが[P0]に来た"),
     ] {
         writeln!(out, "--- prompt: {what} ---\n{}", translation_prompt(line)).unwrap();
     }

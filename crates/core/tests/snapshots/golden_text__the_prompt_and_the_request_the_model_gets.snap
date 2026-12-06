@@ -50,6 +50,21 @@ Translate the following text into Korean. Note that you must ONLY output the tra
 Translate the following text into Korean. Note that you must ONLY output the translated result without any additional explanation:
 
 光盾型募集<｜hy_Assistant｜>
+--- prompt: 2.5.1: a long name hides its short form ---
+<｜hy_begin▁of▁sentence｜><｜hy_User｜>Reference the following translations:
+金銀ナッポ translates to 금은나뽀
+周回 translates to 주회
+
+Translate the following text into Korean. Note that you must ONLY output the translated result without any additional explanation:
+
+金銀ナッポ周回しよう<｜hy_Assistant｜>
+--- prompt: 2.5.1: a name and a placeholder ---
+<｜hy_begin▁of▁sentence｜><｜hy_User｜>Reference the following translations:
+ナイトメア translates to 나이트메어
+
+Translate the following text into Korean. Note that you must ONLY output the translated result without any additional explanation:
+
+ナイトメアが[P0]に来た<｜hy_Assistant｜>
 --- request for 1 chars ---
 {
   "max_tokens": 64,

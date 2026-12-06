@@ -10,7 +10,7 @@ use unicode_normalization::UnicodeNormalization;
 
 /// sha256 of `data/s4.json`, as the contract pins it.
 pub const HINT_TABLE_SHA256: &str =
-    "4689b3e081e2c4a3cd275ddc8870628eee4f677a4e66b7f977664e92446b621b";
+    "25c94116170d9314be3c9c90117f47330adc17facdc5a052aba2b2e4990be8c2";
 /// sha256 of `data/s4.cases.json`, as the contract pins it.
 pub const HINT_CASES_SHA256: &str =
     "c7412485ae940452fb0e9210cb406d27888f1aca3acde84837f0026f08a2fa2c";
@@ -407,14 +407,44 @@ mod tests {
     }
 
     #[test]
-    fn the_shipped_table_is_94_names_80_shown_14_quiet_with_cap_5() {
+    fn the_shipped_table_is_103_names_89_shown_14_quiet_with_cap_5() {
         let t = shipped();
-        assert_eq!(t.entries().len(), 94);
-        assert_eq!(t.entries().iter().filter(|e| !e.quiet).count(), 80);
+        assert_eq!(t.entries().len(), 103);
+        assert_eq!(t.entries().iter().filter(|e| !e.quiet).count(), 89);
         assert_eq!(t.entries().iter().filter(|e| e.quiet).count(), 14);
         assert_eq!(t.cap(), 5);
         // What the translator uses is this table, not the empty fallback.
         assert_eq!(shipped_table(), &t);
+    }
+
+    #[test]
+    fn the_shipped_table_is_glossary_2_5_1() {
+        let v: serde_json::Value = serde_json::from_str(HINT_TABLE_JSON).unwrap();
+        assert_eq!(v["glossary_doc_version"], "2.5.1");
+        assert_eq!(v["glossary_season"], "S4");
+    }
+
+    #[test]
+    fn the_2_5_1_names_are_hinted() {
+        let t = shipped();
+        // Expected pairs are the output of lab's `glossary.match_hints` (796467a).
+        for (line, want) in [
+            ("今日は金銀ナッポ行く", &[("金銀ナッポ", "금은나뽀")][..]),
+            ("金ナッポ出た", &[("金ナッポ", "금나뽀")]),
+            (
+                "金ナポと銀なっぽ",
+                &[("金ナポ", "금나뽀"), ("銀なっぽ", "은나뽀")],
+            ),
+            ("ナイトメア強い", &[("ナイトメア", "나이트메어")]),
+            ("メアだけ", &[("メア", "나이트메어")]),
+            (
+                "周回と重し買った",
+                &[("周回", "주회"), ("重し買った", "재미있었어요")],
+            ),
+            ("ナイトメアが[P0]に来た", &[("ナイトメア", "나이트메어")]),
+        ] {
+            assert_eq!(hints(line, &t), pairs(want), "{line}");
+        }
     }
 
     #[test]
