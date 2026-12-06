@@ -8,8 +8,9 @@ name: Bridge smoke test
 # The "session" step prints what it finds, and the logs of both runs are uploaded.
 #
 # It is slow (~20 min), so it runs only where a red row has to stop something: `candidate.yml` calls it (`workflow_call` with the
-# `exe-artifact` it built; the shipped exe has no bridge, so it cannot be driven) and the rc tag waits for it.
-# No pull request and no push to a branch starts it (`release-lib.test.sh` pins that). `workflow_dispatch` is a
+# `exe-artifact` it built; the shipped exe has no bridge, so it cannot be driven) and the rc tag waits for it, and
+# `bridge-smoke-pr.yml` calls it (no inputs: it builds the exe here) on a pull request that can break it.
+# No pull request and no push starts this file itself (`release-lib.test.sh` pins that). `workflow_dispatch` is a
 # manual run on a branch, for looking into a red row. Every step is a gate: a failing row fails the job (nothing here is
 # continue-on-error; the eight pipelines passed on the hosted runner, 2026-10-06). The eight pipeline steps are independent
 # (each has its own data folder), so one red step no longer hides the rest: they run unless the run is cancelled

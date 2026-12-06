@@ -15,7 +15,7 @@ name: Auto-merge
 
 on:
   workflow_run:
-    workflows: ["CI", "Test branch guard", "Line endings", "CLAUDE.md check", "actionlint", "Dependency audit", "Hint files vs lab"]
+    workflows: ["CI", "Test branch guard", "Line endings", "CLAUDE.md check", "actionlint", "Dependency audit", "Hint files vs lab", "Real-app smoke (PR)"]
     types: [completed]
 
 permissions: {}
@@ -32,6 +32,7 @@ jobs:
         eol / LF line endings
         check / CLAUDE.md and rules within limits
         hint files equal lab's
+        real-app smoke (PR)
       protected: |
         CLAUDE.md
         .claude/rules/

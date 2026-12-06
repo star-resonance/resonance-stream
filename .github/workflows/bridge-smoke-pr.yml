@@ -1,0 +1,83 @@
+name: Real-app smoke (PR)
+
+# Runs the real-app smoke (bridge-smoke.yml) on a pull request that can break it: one that changes
+# the app, the crates, the ui, the runbook pipelines or the build and dependency files
+# (`.github/scripts/smoke-relevant.sh` decides). Before this, only Candidate ran it, so a break
+# (#448's translator gate) showed up at the release candidate, not on the PR.
+#
+# Always reports, like hint-sync.yml: the `result` job runs on every pull request and is the check
+# auto-merge requires. Any other PR passes at once and starts no Windows job. There is no `paths:`
+# filter on the trigger: a filtered check never reports on the PRs it skips (auto-merge.yml).
+# The smoke takes ~20 min, so a new push cancels the run for the old head.
+#
+# bridge-smoke.yml keeps its own triggers (workflow_dispatch, workflow_call from candidate.yml);
+# this file only calls it with no inputs, so it builds the test exe itself.
+on:
+  pull_request:
+    branches: [main]
+
+# The group differs from bridge-smoke.yml's own (`bridge-smoke-<workflow>-<ref>`): a caller group
+# equal to the called group cancels the called job. release-lib.test.sh pins that they differ.
+concurrency:
+  group: smoke-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  changes:
+    name: does the change touch what the smoke runs
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      relevant: ${{ steps.gate.outputs.relevant }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Decide
+        id: gate
+        run: |
+          # HEAD is the merge of the PR into main; HEAD^1 is main, so this is the PR's own change.
+          git diff --name-only HEAD^1 HEAD | tee changed.txt
+          relevant=$(SMOKE_RELEVANT_VERBOSE=1 bash .github/scripts/smoke-relevant.sh < changed.txt)
+          echo "relevant=$relevant" >> "$GITHUB_OUTPUT"
+          if [ "$relevant" = true ]; then
+            echo "This change can break the real-app smoke: it runs."
+          else
+            echo "No path here can break the real-app smoke: it is skipped and this check passes."
+          fi
+
+  smoke:
+    needs: changes
+    if: needs.changes.outputs.relevant == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/bridge-smoke.yml
+
+  result:
+    name: real-app smoke (PR)
+    needs: [changes, smoke]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Report
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          SMOKE: ${{ needs.smoke.result }}
+          RELEVANT: ${{ needs.changes.outputs.relevant }}
+        run: |
+          echo "changes=$CHANGES smoke=$SMOKE relevant=$RELEVANT"
+          if [ "$CHANGES" != success ]; then
+            echo "The path check did not succeed."; exit 1
+          fi
+          if [ "$SMOKE" = success ]; then exit 0; fi
+          if [ "$SMOKE" = skipped ] && [ "$RELEVANT" = false ]; then
+            echo "Nothing here can break the smoke."; exit 0
+          fi
+          echo "The real-app smoke did not pass ($SMOKE)."; exit 1
