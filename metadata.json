@@ -1,5 +1,5 @@
 {
-  "revision": 4,
+  "revision": 5,
   "model": {
     "latest_version": "1.1.0",
     "download_url": "https://huggingface.co/enjay27/TranslateGemma-Blue-Protocol-Translator-JA-KO/resolve/main/translategemma-4b-it-blueprotocol-ja2ko-q4_k_m.gguf",
@@ -7,10 +7,10 @@
     "sha256": "7dc18e6bd8d3d7404f63e8996bb6d44bf35256a20406c1105e37c2424b96847d"
   },
   "model_hy": {
-    "latest_version": "2.0.0",
-    "download_url": "https://huggingface.co/enjay27/Hy-MT3-Blue-Protocol-Translator-JA-KO/resolve/main/hy-mt3-1.8b-r2-blueprotocol-ja2ko-q4_k_m.gguf",
+    "latest_version": "2.1.0",
+    "download_url": "https://huggingface.co/enjay27/Hy-MT3-Blue-Protocol-Translator-JA-KO/resolve/main/hy-mt3-1.8b-r3-blueprotocol-ja2ko-q4_k_m.gguf",
     "release_notes": "번역 모델 교체 (Hy-MT3, 약 1.1GB)\n이전 모델은 이 버전에서 사용할 수 없음",
-    "sha256": "0e4cc3c2d8e2938178496bd19cb467f09f2b254f05c974208fe5fa187b4b8ce2"
+    "sha256": "667a0a96f1707898e2ba6a341fd4c0735ce7424bb188f25098c91a42a4b5ff2b"
   },
   "dictionary": {
     "version": "1.0.8",
