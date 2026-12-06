@@ -30,11 +30,68 @@ def test_feed_json_has_what_the_app_reads():
 
 
 def test_metadata_json_has_the_gist_shape():
-    meta = json.loads(mockfeed.metadata_json("http://127.0.0.1:1/model.gguf"))
-    # resonance_types::GistMetadata: model is a VersionInfo, dictionary a RemoteDictionary.
-    assert set(meta["model"]) >= {"latest_version", "download_url", "release_notes"}
+    meta = json.loads(mockfeed.metadata_json("http://127.0.0.1:1/model.gguf", model_sha256="ab" * 32))
+    # resonance_types::GistMetadata: model and model_hy are VersionInfo, dictionary a RemoteDictionary. The app reads model_hy (D-38).
+    assert set(meta["model_hy"]) == {"latest_version", "download_url", "release_notes", "sha256"}
+    assert meta["model_hy"]["download_url"] == "http://127.0.0.1:1/model.gguf"
+    assert meta["model_hy"]["sha256"] == "ab" * 32
+    assert meta["model_hy"]["latest_version"] == "2.1.0"
+    # the frozen entry (0.6.x) is not the one the app reads: unreachable, no hash
+    assert meta["model"]["download_url"] != meta["model_hy"]["download_url"]
+    assert meta["model"]["sha256"] == ""
     assert set(meta["dictionary"]) == {"version", "updated_at"}
-    assert meta["model"]["download_url"] == "http://127.0.0.1:1/model.gguf"
+
+
+def test_the_model_hy_version_passes_the_apps_gate():
+    # mirrors download.rs `model_speaks_hy_prompt` (semver, major >= 2): the app does not start the translator below it
+    meta = json.loads(mockfeed.metadata_json())
+    assert int(meta["model_hy"]["latest_version"].split(".")[0]) >= 2
+
+
+def test_legacy_publication_leaves_model_hy_out(dry, tmp_path):
+    meta = json.loads(mockfeed.metadata_json(legacy_publication=True))
+    assert "model" in meta and "model_hy" not in meta
+    with mockfeed.MockServer(signer=mockfeed.MetadataSigner(tmp_path / "k", "good")) as server:
+        server.legacy_publication = True
+        assert "model_hy" not in json.loads(get(server.metadata_url)[1])
+
+
+def test_the_signed_server_publishes_model_hy_from_model_url_and_sha256(dry, tmp_path):
+    with mockfeed.MockServer(signer=mockfeed.MetadataSigner(tmp_path / "k", "good")) as server:
+        server.model_url, server.model_sha256 = "http://127.0.0.1:9/m.gguf", "cd" * 32
+        entry = json.loads(get(server.metadata_url)[1])["model_hy"]
+        assert (entry["download_url"], entry["sha256"]) == ("http://127.0.0.1:9/m.gguf", "cd" * 32)
+
+
+# --- the stand-in app's pick (D-38): module-level, no node needed ---------------------------------
+def _fake_app_for(server, tmp_path):
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("fake_app_under_test", Path(__file__).resolve().parent / "fake_app.py")
+    fake_app = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(fake_app)
+    flags = {"data-dir": str(tmp_path / "run"), "metadata-url": server.metadata_url,
+             "metadata-trust-key": server.signer.public_key, "dictionary-url": server.dictionary_url}
+    return fake_app.App(flags)
+
+
+def test_the_stand_in_reads_the_model_from_model_hy(dry, tmp_path):
+    with mockfeed.MockServer(signer=mockfeed.MetadataSigner(tmp_path / "k", "good")) as server:
+        server.model_url, server.model_sha256 = "http://127.0.0.1:9/m.gguf", "cd" * 32
+        metadata, why = _fake_app_for(server, tmp_path).verify_metadata()
+        assert why == ""
+        assert (metadata["model"]["download_url"], metadata["model"]["sha256"]) == ("http://127.0.0.1:9/m.gguf", "cd" * 32)
+        assert "model_hy" not in metadata
+
+
+def test_the_stand_in_refuses_a_publication_without_model_hy(dry, tmp_path):
+    with mockfeed.MockServer(signer=mockfeed.MetadataSigner(tmp_path / "k", "good")) as server:
+        server.legacy_publication = True
+        app = _fake_app_for(server, tmp_path)
+        assert app.verify_metadata() == (None, "the metadata names no model for this version of the app")
+        # the dictionary sync goes through the same check
+        assert "names no model for this version of the app" in app.sync_dictionary()
+        assert not (tmp_path / "run" / "data" / "custom_dict.json").exists()
 
 
 # --- the command line -------------------------------------------------------------------------
