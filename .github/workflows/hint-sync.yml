@@ -1,0 +1,69 @@
+name: Hint files vs lab
+
+# Checks that the hint table copy (crates/core/data/s4.json, s4.cases.json) and the sha256
+# constants in crates/core/src/hints.rs equal resonance-lab's configs/hints/ files, and that
+# lab's own pins (tests/test_hint_table.py) equal lab's files. See scripts/check_hint_sync.py.
+#
+# - pull_request: always runs and reports (auto-merge waits for it), but compares only when
+#   the PR touches the copy, the constants, the script or this file; any other PR passes at
+#   once, so an unrelated PR is never blocked because lab moved ahead.
+# - schedule (daily): compares in full; red when lab changed the table before stream copied it
+#   (GitHub emails the repository owner, as release-feed-check.yml does).
+# - workflow_dispatch: compares in full against `lab_ref` (a branch or a commit sha of lab).
+#
+# resonance-lab is public: the checkout uses this job's own read-only token; no secret is used.
+on:
+  pull_request:
+  schedule:
+    - cron: '41 3 * * *'
+  workflow_dispatch:
+    inputs:
+      lab_ref:
+        description: resonance-lab ref (branch or commit sha) to compare against
+        default: main
+        required: false
+
+concurrency:
+  group: hint-sync-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  hint-sync:
+    name: hint files equal lab's
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Does this run need the comparison?
+        id: gate
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT" = "pull_request" ]; then
+            rel=$(git diff --name-only HEAD^1 HEAD | python3 scripts/check_hint_sync.py --relevant)
+          else
+            rel=true
+          fi
+          echo "relevant=$rel" >> "$GITHUB_OUTPUT"
+          if [ "$rel" != "true" ]; then
+            echo "This PR touches none of the hint files, hints.rs, the check or its workflow: nothing to compare."
+          fi
+      - uses: actions/checkout@v7
+        if: steps.gate.outputs.relevant == 'true'
+        with:
+          repository: star-resonance/resonance-lab
+          ref: ${{ inputs.lab_ref || 'main' }}
+          path: lab
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Compare with resonance-lab
+        if: steps.gate.outputs.relevant == 'true'
+        run: |
+          echo "resonance-lab commit: $(git -C lab rev-parse HEAD)"
+          python3 scripts/check_hint_sync.py --stream . --lab lab
