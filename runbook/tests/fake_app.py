@@ -624,7 +624,8 @@ class App:
             path.write_text(text, encoding="utf-8")
 
     # -- the signed metadata (downloader/gist.rs, core signed_metadata.rs, as understood). The stand-in cannot check minisign: it reads the
-    #    dry-run scheme of `mockfeed.MetadataSigner` (FAKESIG: key id, SHA-256 of the body, revision), with the real app's refusal texts
+    #    dry-run scheme of `mockfeed.MetadataSigner` (FAKESIG: key id, SHA-256 of the body, revision), with the real app's refusal texts.
+    #    The model is picked as `signed_metadata::pick_model_for_this_app` does (D-38): `model_hy` becomes `model`, and a file without it is refused
     def read_text_url(self, url: str) -> str | None:
         """The body at `url`; None for a 404."""
         try:
@@ -656,7 +657,7 @@ class App:
         path.write_text(json.dumps(saved), encoding="utf-8")
 
     def verify_metadata(self) -> tuple[dict | None, str]:
-        """(the metadata, "") when it is signed by the trusted key for its revision and not older than the accepted one, else (None, why)."""
+        """(the metadata with `model_hy` moved into `model`, "") when it is signed by the trusted key for its revision and not older than the accepted one, else (None, why)."""
         url = self.flags.get("metadata-url")
         if not url:
             return None, "no --metadata-url"
@@ -679,6 +680,11 @@ class App:
             return None, f"the metadata signature was refused: the update is signed for version {signed_rev}, not the announced {revision}"
         if revision < self.accepted_revision():
             return None, f"the metadata is revision {revision}, older than the revision {self.accepted_revision()} already accepted"
+        # after the signature and revision checks, as in the app: the model for this app's prompt generation is `model_hy`
+        hy = metadata.pop("model_hy", None)
+        if hy is None:
+            return None, "the metadata names no model for this version of the app"
+        metadata["model"] = hy
         return metadata, ""
 
     def refuse(self, why: str) -> None:
