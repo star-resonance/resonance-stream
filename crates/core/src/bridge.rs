@@ -507,6 +507,47 @@ mod tests {
         }
     }
 
+    #[test]
+    fn connack_only_subscribes() {
+        assert_eq!(Handshake::new().on_connack(), vec![Action::Subscribe]);
+    }
+
+    #[test]
+    fn the_announcement_follows_the_suback() {
+        let mut h = Handshake::new();
+        h.on_connack();
+        assert_eq!(
+            h.on_suback(true),
+            vec![Action::PublishAppStarted, Action::PublishOnline]
+        );
+    }
+
+    #[test]
+    fn a_refused_subscription_announces_nothing() {
+        let mut h = Handshake::new();
+        h.on_connack();
+        assert_eq!(h.on_suback(false), vec![]);
+        assert_eq!(h.on_connack(), vec![Action::Subscribe]);
+        assert_eq!(
+            h.on_suback(true),
+            vec![Action::PublishAppStarted, Action::PublishOnline]
+        );
+    }
+
+    #[test]
+    fn a_reconnect_subscribes_then_says_online_only() {
+        let mut h = Handshake::new();
+        h.on_connack();
+        h.on_suback(true);
+        assert_eq!(h.on_connack(), vec![Action::Subscribe]);
+        assert_eq!(h.on_suback(true), vec![Action::PublishOnline]);
+    }
+
+    #[test]
+    fn a_suback_nobody_asked_for_announces_nothing() {
+        assert_eq!(Handshake::new().on_suback(true), vec![]);
+    }
+
     fn parse(name: &str, payload: &str) -> Result<Request, CommandError> {
         parse_command(&format!("rs/test/command/{name}"), payload.as_bytes())
     }
