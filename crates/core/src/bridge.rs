@@ -61,6 +61,56 @@ pub fn ack_topic(id: &str) -> String {
     format!("rs/app/ack/{id}")
 }
 
+/// What the connection thread does at a step of the handshake with the broker.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Action {
+    /// Subscribe to [`COMMAND_FILTER`].
+    Subscribe,
+    /// Publish [`APP_STARTED_EVENT`] (the first time in this process only).
+    PublishAppStarted,
+    /// Publish `online` on [`STATUS_TOPIC`], retained.
+    PublishOnline,
+}
+
+/// The order of the app's first messages on every connection (subscribe, wait for the SUBACK, then announce), as a pure state machine the connection thread drives:
+/// feed it `ConnAck` and `SubAck`, run the actions it returns.
+#[derive(Debug, Default)]
+pub struct Handshake {
+    /// `app-started` was sent (once per process, not per connection).
+    announced: bool,
+    /// A `ConnAck` was seen and its `SubAck` has not come yet.
+    subscribing: bool,
+}
+
+impl Handshake {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The broker accepted the connection (every connection: the session is clean, so nothing is subscribed yet).
+    /// Only subscribes: nothing is announced before the broker holds the subscription.
+    pub fn on_connack(&mut self) -> Vec<Action> {
+        self.subscribing = true;
+        vec![Action::Subscribe]
+    }
+
+    /// The broker answered the subscription; `granted` is false when it refused. Only now is it safe to announce:
+    /// a command a test sends after seeing `app-started` / `online` reaches a broker that has the subscription.
+    /// A refusal announces nothing; the next connection tries again.
+    pub fn on_suback(&mut self, granted: bool) -> Vec<Action> {
+        if !std::mem::take(&mut self.subscribing) || !granted {
+            return Vec::new();
+        }
+        let mut actions = Vec::new();
+        if !self.announced {
+            self.announced = true;
+            actions.push(Action::PublishAppStarted);
+        }
+        actions.push(Action::PublishOnline);
+        actions
+    }
+}
+
 /// One event as published: a counter, the time, the event name and its payload.
 pub fn envelope(seq: u64, t_ms: u64, name: &str, payload: Value) -> String {
     json!({ "seq": seq, "t_ms": t_ms, "name": name, "payload": payload }).to_string()
@@ -423,6 +473,84 @@ pub fn error_message(error: &CommandError) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn round(h: &mut Handshake) -> Vec<Action> {
+        let mut a = h.on_connack();
+        a.extend(h.on_suback(true));
+        a
+    }
+
+    #[test]
+    fn app_started_is_announced_once_across_reconnects() {
+        let mut h = Handshake::new();
+        let all = [round(&mut h), round(&mut h)].concat();
+        assert_eq!(
+            all.iter()
+                .filter(|a| **a == Action::PublishAppStarted)
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn every_connack_subscribes_again() {
+        let mut h = Handshake::new();
+        for _ in 0..2 {
+            let a = h.on_connack();
+            assert_eq!(a.iter().filter(|a| **a == Action::Subscribe).count(), 1);
+            h.on_suback(true);
+        }
+    }
+
+    #[test]
+    fn every_connection_says_online() {
+        let mut h = Handshake::new();
+        for _ in 0..2 {
+            let a = round(&mut h);
+            assert_eq!(a.iter().filter(|a| **a == Action::PublishOnline).count(), 1);
+        }
+    }
+
+    #[test]
+    fn connack_only_subscribes() {
+        assert_eq!(Handshake::new().on_connack(), vec![Action::Subscribe]);
+    }
+
+    #[test]
+    fn the_announcement_follows_the_suback() {
+        let mut h = Handshake::new();
+        h.on_connack();
+        assert_eq!(
+            h.on_suback(true),
+            vec![Action::PublishAppStarted, Action::PublishOnline]
+        );
+    }
+
+    #[test]
+    fn a_refused_subscription_announces_nothing() {
+        let mut h = Handshake::new();
+        h.on_connack();
+        assert_eq!(h.on_suback(false), vec![]);
+        assert_eq!(h.on_connack(), vec![Action::Subscribe]);
+        assert_eq!(
+            h.on_suback(true),
+            vec![Action::PublishAppStarted, Action::PublishOnline]
+        );
+    }
+
+    #[test]
+    fn a_reconnect_subscribes_then_says_online_only() {
+        let mut h = Handshake::new();
+        h.on_connack();
+        h.on_suback(true);
+        assert_eq!(h.on_connack(), vec![Action::Subscribe]);
+        assert_eq!(h.on_suback(true), vec![Action::PublishOnline]);
+    }
+
+    #[test]
+    fn a_suback_nobody_asked_for_announces_nothing() {
+        assert_eq!(Handshake::new().on_suback(true), vec![]);
+    }
 
     fn parse(name: &str, payload: &str) -> Result<Request, CommandError> {
         parse_command(&format!("rs/test/command/{name}"), payload.as_bytes())
