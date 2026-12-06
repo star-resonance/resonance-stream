@@ -43,6 +43,7 @@ def test_launch_seeds_the_version_before_it_starts_the_app(tmp_path, monkeypatch
 
     monkeypatch.setattr(mockfeed, "start_app", start_app)
     monkeypatch.setattr(bridge, "wait_started", lambda *a, **k: {"ok": True})
+    monkeypatch.setattr(TranslatorStub, "await_commands", staticmethod(lambda events: None))
     exe = tmp_path / "local" / "resonance-stream.exe"
     exe.parent.mkdir()
     stub = TranslatorStub(Recorder("translator-stub"), exe, tmp_path)

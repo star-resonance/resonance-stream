@@ -264,7 +264,21 @@ class TranslatorStub:
         args = mockfeed.flag_args(data, exe.parent / f"{label}-status.json", log_file=exe.parent / f"{label}.log", fresh=False, translator=True,
                                   extra=("--no-update-check", "--llama-url", stub.url, "--bridge-url", events.url, *extra))
         mockfeed.start_app(exe, args)
-        return events if bridge.wait_started(events, exe.parent / f"{label}.log", label=f"the app ({label})") else None
+        if not bridge.wait_started(events, exe.parent / f"{label}.log", label=f"the app ({label})"):
+            return None
+        self.await_commands(events)
+        return events
+
+    @staticmethod
+    def await_commands(events: bridge.Serve) -> None:
+        """The app says `app-started` before it has subscribed to the commands (the connection thread subscribes as the status goes
+        `online`), and a command sent before that is lost: wait for `online`, then a moment for the subscription to reach the broker.
+        With the translator really starting (the folder holds a Hy-MT3 model) the first `start-translator` met this race."""
+        try:
+            events.expect("rs/app/status", "online", timeout=15)
+        except RuntimeError:
+            return  # the first command will say what is wrong
+        time.sleep(1)
 
     @staticmethod
     def leave(events: bridge.Serve) -> bool:
