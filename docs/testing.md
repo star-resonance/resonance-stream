@@ -17,7 +17,7 @@ Numbers are **measured** on 2026-10-06 on `main` unless marked otherwise.
 | 6 | **llama client tests** against a fake server | the `/completion` and `/health` client, scenarios | `crates/llama/tests/` (`llama.rs`, `scenarios.rs`, `capture.rs`, `support/`) | with `just core-check` |
 | 7 | **Mutation tests** (`cargo-mutants`) | tests that would not notice a real bug | `.github/workflows/mutants.yml`; `text.rs`: 87 mutants, 75 caught, 8 missed, 4 unviable | weekly, on demand, and when the workflow file changes; **not** in `ci.yml` |
 | 8 | **Dependency audit** (`cargo audit`) | known vulnerabilities (the app downloads and runs executables) | `.github/workflows/audit.yml` | weekly, on demand, when a `Cargo.toml` / `Cargo.lock` changes; **not** in `ci.yml` |
-| 9 | **Real-app bridge pipelines** | behaviour of the real exe: capture, chat rules, persistence, downloads, translator, popups, window restore | `runbook/` (Python pipelines) + `runbook/bridge/` (Node broker) + a `test-env` exe | `bridge-smoke.yml`: from a release tag, or by `workflow_dispatch` |
+| 9 | **Real-app bridge pipelines** | behaviour of the real exe: capture, chat rules, persistence, downloads, translator, popups, window restore | `runbook/` (Python pipelines) + `runbook/bridge/` (Node broker) + a `test-env` exe | `bridge-smoke.yml`: from a release tag, on a pull request that can break it (`bridge-smoke-pr.yml`), or by `workflow_dispatch` |
 | 10 | **UI preview** | how a view looks and reacts | the `ui-preview` skill (wasm build + mocked Tauri bridge + Playwright) on Linux | by hand, on every ui change |
 | 11 | **Manual checks** | what needs a person: the game, anti-cheat, clipboard, a second monitor, a VPN, the real GPU, tray and shortcuts | `.memory/active-issues/unverified-on-windows.md` and its triage `checklist-triage.md` | by Kade on Windows |
 
@@ -83,20 +83,21 @@ cd runbook && python -m pytest -q                   # the pipelines against the 
 - **The stand-in app** (`runbook/tests/fake_app.py`) is a Python model of the app that speaks the same bridge; every pipeline is developed against it, and **every row has a bug switch** (`FAKE_APP_*_BUG`) that must turn exactly that row red. A green dry run proves the pipeline, never the app.
 - **The stand-in llama server** (`runbook/runbook/llama_stub.py`) answers like llama-server (`/completion`, `/health`) with no GPU; `--llama-url` points the real app at it.
 - **The hosted runner** (`windows-latest`) is elevated, interactive, has the WebView2 runtime and a 1024x720 work area. It is not Kade's PC: GPU, the game, tray, DPI scaling and anti-cheat remain his.
-- **`bridge-smoke.yml`** builds the exe and runs: bridge unit tests, `replay-chat`, `window-restore`, `capture-spike`, `chat-rules`, `persistence`, `download-integrity`, `translator-stub`, `popups`. Only Candidate (`candidate.yml`) calls it, as a hard gate before the rc tag; neither a pull request nor a push runs it.
+- **`bridge-smoke.yml`** builds the exe and runs: bridge unit tests, `replay-chat`, `window-restore`, `capture-spike`, `chat-rules`, `persistence`, `download-integrity`, `translator-stub`, `popups`. Candidate (`candidate.yml`) calls it as a hard gate before the rc tag, and `bridge-smoke-pr.yml` calls it on a pull request that changes the app, the crates, the ui, the runbook or the build and dependency files (`.github/scripts/smoke-relevant.sh`); any other pull request gets the check `real-app smoke (PR)` green at once. Auto-merge requires it. No push runs it.
 
 ## 4. When CI runs what
 
 | Workflow | Trigger | Runs |
 |---|---|---|
 | `ci.yml` | every pull request; push to `main` (non-doc paths) | fmt, core + ui on Linux; the app gate on Windows |
-| `auto-merge.yml` | after any PR check's workflow completes | star-resonance/.github's shared auto-merge: merges a `claude/*` PR into `main` once every check on its head is green and the six every-PR checks succeeded, closes its `Closes #N` issues, then dispatches `ci.yml` on `main`; leaves a draft, or a PR that changes `.github/workflows/`, `CLAUDE.md` or `.claude/rules/`, to Kade |
+| `auto-merge.yml` | after any PR check's workflow completes | star-resonance/.github's shared auto-merge: merges a `claude/*` PR into `main` once every check on its head is green and the required checks succeeded, closes its `Closes #N` issues, then dispatches `ci.yml` on `main`; leaves a draft, or a PR that changes `.github/workflows/`, `CLAUDE.md` or `.claude/rules/`, to Kade |
 | `eol-check.yml`, `claude-md-check.yml` | every pull request; push to `main`; Sundays; on demand | the shared LF line-ending check; the shared `CLAUDE.md` and rules limits |
 | `branch-cleanup.yml` | a PR closes; daily; on demand | the shared cleanup: deletes merged `claude/*` branches still at their PR's head |
 | `actionlint.yml` | pull requests that change `.github/workflows/` or `.github/actionlint.yaml`; on demand | actionlint with shellcheck on every workflow; the findings it ignores are in `.github/actionlint.yaml` |
 | `audit.yml` | Cargo file changes, Mondays, on demand | `cargo audit`; on a pull request a finding is a warning and the check stays green (D-22) |
 | `mutants.yml` | its own file changes, Mondays, on demand (`file` input) | `cargo mutants` on one core file; green when the tool ran, the missed list is in the summary and the `mutants-out` artifact |
 | `bridge-smoke.yml` | `workflow_dispatch`, and `workflow_call` from `candidate.yml` | the real-app pipelines |
+| `bridge-smoke-pr.yml` | every pull request into `main` | `smoke-relevant.sh` decides from the changed paths; a relevant PR calls `bridge-smoke.yml` (~20 min), any other passes at once; `real-app smoke (PR)` always reports and auto-merge requires it |
 | `candidate-guard.yml` | a push to `rc/**` | deletes any pushed `rc/` branch (only Candidate makes one) |
 | `candidate.yml` | Kade, on `main` | checks, the final version (`Cargo.toml` is a floor; a stamp commit when it differs), one signed exe, smoke (a hard gate), the `-rc.N` tag and prerelease, `rc/<rc tag>` |
 | `promote.yml` | Kade, on `rc/<rc tag>` | the same files as `v<version>` and the stable `latest.json`, nothing rebuilt |
