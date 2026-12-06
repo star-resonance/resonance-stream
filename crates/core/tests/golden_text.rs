@@ -70,6 +70,8 @@ fn shielding_a_line_before_it_goes_to_the_model() {
         "3人で2周、5回、1種",
         "火力火力火力",
         "[P0]という文字列そのもの",
+        "[1]という文字列そのもの",
+        "［2］",
         "[스티커]を送った",
         "",
     ];
@@ -108,6 +110,8 @@ fn restoring_what_the_model_wrote() {
     let outputs = [
         "오늘은 [P0]와 [P1]에서 가",
         "[P1] and [P10]",
+        "[1] and [10]",
+        "[ 3 ] ［4］ [5] [ 6 ]",
         "[ P 3 ] [p4] ［P5］ [P 6]",
         "<think>생각 중\n여러 줄</think>  번역 결과",
         "번역<｜hy_place▁holder▁no▁2｜>",
@@ -117,6 +121,7 @@ fn restoring_what_the_model_wrote() {
         "안녕 ! 잘 가 ~ 정말 ?",
         "여러   칸    띄어쓰기\n줄바꿈",
         "[P99]는 발급한 적 없는 번호",
+        "[99]는 발급한 적 없는 번호",
         "   앞뒤 공백   ",
         "",
     ];
@@ -282,7 +287,7 @@ fn furigana_over_the_kanji_of_a_chat_line() {
 fn a_placeholder_typed_in_chat_keeps_its_own_text() {
     let dict = dictionary(&[("火力", "딜러")]);
     let mut table = String::new();
-    for line in ["[P0]火力", "火力[P0]", "[P1]火力"] {
+    for line in ["[P0]火力", "火力[P0]", "[P1]火力", "[1]火力", "火力[1]"] {
         let shield = preprocess_text(line, &dict, None);
         let restored = postprocess_text(&shield.masked_text, &shield);
         writeln!(
@@ -311,6 +316,7 @@ fn laughter_only_lines_get_the_apps_own_reply() {
         "草ありがとう",
         "wwwまたね",
         "[P0]草",
+        "[1]草",
         "888",
         "ㅋㅋㅋ",
         "！！",
