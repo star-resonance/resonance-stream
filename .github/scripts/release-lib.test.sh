@@ -333,9 +333,26 @@ eq "only candidate signs the exe" "1" "$(grep -l 'signer sign .*resonance-stream
 eq "promote holds no signing secret" "0" "$(grep -c 'secrets\.' "$workflows/promote.yml")"
 eq "candidate signs the exe and the DLL with the final version" "2" "$(grep -c 'signer sign --app-version "$VERSION"' "$workflows/candidate.yml")"
 eq "promote never promotes the test-env exe" "0" "$(grep -c -- '-test' "$workflows/promote.yml")"
-# The real-app smoke test is slow: no pull request and no push starts it; Candidate calls it once and the tag waits for it.
+# The real-app smoke test is slow: a pull request starts it only through bridge-smoke-pr.yml, which calls it when the
+# change can break it; bridge-smoke.yml itself has no pull_request and no push trigger. Candidate calls it once and the tag waits for it.
 eq "smoke test has no pull_request trigger" "0" "$(grep -c '^  pull_request' "$workflows/bridge-smoke.yml")"
 eq "smoke test has no push trigger" "0" "$(grep -c '^  push' "$workflows/bridge-smoke.yml")"
+eq "smoke test has one workflow_dispatch" "1" "$(grep -c '^  workflow_dispatch' "$workflows/bridge-smoke.yml")"
+eq "smoke test has one workflow_call" "1" "$(grep -c '^  workflow_call' "$workflows/bridge-smoke.yml")"
+pr="$workflows/bridge-smoke-pr.yml"
+eq "bridge-smoke-pr.yml exists" "yes" "$([ -f "$pr" ] && echo yes || echo no)"
+eq "smoke (PR): one pull_request trigger" "1" "$(grep -c '^  pull_request:' "$pr" 2>/dev/null)"
+eq "smoke (PR): no push or schedule trigger" "0" "$(grep -c '^  push\|^  schedule' "$pr" 2>/dev/null)"
+eq "smoke (PR): no paths filter (a filtered check would not report)" "0" "$(grep -c '^ *paths:' "$pr" 2>/dev/null)"
+eq "smoke (PR): permissions {} at the top" "1" "$(grep -c '^permissions: {}' "$pr" 2>/dev/null)"
+eq "smoke (PR): it has a checkout" "1" "$(grep -c 'actions/checkout' "$pr" 2>/dev/null)"
+eq "smoke (PR): every checkout drops credentials" "1" "$(grep -c 'persist-credentials: false' "$pr" 2>/dev/null)"
+eq "smoke (PR): calls bridge-smoke.yml once" "1" "$(grep -c 'uses: \./\.github/workflows/bridge-smoke\.yml' "$pr" 2>/dev/null)"
+eq "smoke (PR): the result job always runs" "1" "$(grep -c 'if: \${{ always() }}' "$pr" 2>/dev/null)"
+eq "smoke (PR): a new push cancels the old run" "1" "$(grep -c 'cancel-in-progress: true' "$pr" 2>/dev/null)"
+eq "smoke (PR): its concurrency group differs from the called workflow's" "differs" "$(a=$(grep -m1 '^  group:' "$pr" 2>/dev/null); b=$(grep -m1 '^  group:' "$workflows/bridge-smoke.yml"); if [ -n "$a" ] && [ "$a" != "$b" ]; then echo differs; else echo same; fi)"
+eq "auto-merge listens to the smoke (PR) workflow" "1" "$(grep -c '^    workflows: .*"Real-app smoke (PR)"' "$workflows/auto-merge.yml")"
+eq "auto-merge requires the smoke (PR) result" "1" "$(grep -c '^        real-app smoke (PR)$' "$workflows/auto-merge.yml")"
 eq "candidate calls the smoke test once" "1" "$(grep -c 'uses: \./\.github/workflows/bridge-smoke\.yml' "$workflows/candidate.yml")"
 eq "the rc tag waits for the smoke test" "1" "$(grep -c 'needs: \[check, files, smoke\]' "$workflows/candidate.yml")"
 # Decision D-3: the pipeline steps keep running after one fails (each has its own data folder), but the job still fails, so a release is blocked.
