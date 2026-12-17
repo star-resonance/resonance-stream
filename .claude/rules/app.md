@@ -31,8 +31,7 @@ paths:
 
 ## Updates and remote metadata
 
-- **The `.old` exe:** an update renames the running exe to `<exe name>.old` (`install_swap`; Windows will not delete a running exe). Every start deletes it on a background thread (`clean_up_old_exe`, `remove_old_exe`, 20 tries, 500 ms apart, for the old process still shutting down); a failure is logged and tried again on the next start. A test run (`--data-dir`) leaves it, the runbook reads it.
-- **Remote metadata:** a public gist (`downloader/gist.rs`) carries model/dictionary versions and the custom dictionary; the app's own
+- **Remote metadata:** a public gist (`downloader/gist.rs`) carries model/dictionary versions and the custom dictionary; the app's own An update leaves the old exe as `<exe>.old`; every start deletes it (`clean_up_old_exe`, retried; skipped in a test run).
   update comes from the newest stable release's `latest.json` (see `.claude/rules/release.md`), checked against signing keys built into
   the app. The gist's `app` entry is ignored (kept for copies that predate the signed updater, the 0.6.0 bridge release). Public URLs, not secrets.
 - **The signed metadata's model is its `model_hy` entry (D-38):** `pick_model_for_this_app` (end of `verify_metadata`) moves it into
@@ -59,8 +58,7 @@ src-tauri/            app crate (resonance-stream, lib resonance_stream_lib)
 - **Only the pinned DLL, from APPDATA per version:** `%APPDATA%\com.enjay.srchat\bin\ingame\<version>\resonance_ingame.dll`
   (`module_dir`, `crates/core/src/ingame_fetch.rs`); the app never loads from beside the exe. It is hashed through
   the handle the app holds open and compared with the build's pin before the load; no pin or a mismatch means no load.
-  The debug-build path override (`pin::dll_path_override`) is a dev convenience.
-- **Folder rename (srchat):** the data and config folders were `com.enjay.bpsr.resonance-stream` before the identifier became `com.enjay.srchat`; a first plugin (`legacy-dirs`, `app_dirs::migrate_legacy`, `data_dir_migration`) moves them before the windows exist. A DLL held open by a running game keeps its folder from being renamed: the rest moves entry by entry and `bin` stays behind (logged).
+  The debug-build path override (`pin::dll_path_override`) is a dev convenience. The folder was `com.enjay.bpsr.resonance-stream` before `com.enjay.srchat`: plugin `legacy-dirs` (`app_dirs::migrate_legacy`) moves it before the windows exist, entry by entry when a game holds the DLL (`bin` stays).
 - **The DLL is downloaded on opt-in** (`downloader/ingame_module.rs`, `ensure_module`): when the setting turns on, at
   start-up with it on, and when a send finds no file (`SendError::DllDownloading`). The release is the app's own tag
   when its `SHA256SUMS` lists the DLL with the exe's pin, else the newest matching `-rc.<N>` prerelease
