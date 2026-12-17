@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Resonance Stream",
-  "identifier": "com.enjay.bpsr.resonance-stream",
+  "productName": "srchat",
+  "identifier": "com.enjay.srchat",
   "build": {
     "beforeDevCommand": "trunk serve",
     "devUrl": "http://localhost:1420",
@@ -12,7 +12,7 @@
     "withGlobalTauri": true,
     "windows": [
       {
-        "title": "Resonance Stream",
+        "title": "srchat",
         "width": 800,
         "height": 600,
         "decorations": false,

@@ -59,6 +59,8 @@ pub fn run() {
         .on_window_event(window::on_window_event)
         .setup(|app| {
             let handle = app.handle().clone();
+            // Before anything reads or creates a file in the app's folders.
+            app_dirs::migrate_legacy(&handle);
             if let Ok(data_dir) = app_dirs::data(&handle) {
                 panic_hook::set_log_dir(&data_dir);
             }
