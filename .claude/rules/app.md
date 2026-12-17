@@ -31,6 +31,7 @@ paths:
 
 ## Updates and remote metadata
 
+- **The `.old` exe:** an update renames the running exe to `<exe name>.old` (`install_swap`; Windows will not delete a running exe). Every start deletes it on a background thread (`clean_up_old_exe`, `remove_old_exe`, 20 tries, 500 ms apart, for the old process still shutting down); a failure is logged and tried again on the next start. A test run (`--data-dir`) leaves it, the runbook reads it.
 - **Remote metadata:** a public gist (`downloader/gist.rs`) carries model/dictionary versions and the custom dictionary; the app's own
   update comes from the newest stable release's `latest.json` (see `.claude/rules/release.md`), checked against signing keys built into
   the app. The gist's `app` entry is ignored (kept for copies that predate the signed updater, the 0.6.0 bridge release). Public URLs, not secrets.

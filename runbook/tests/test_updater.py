@@ -117,12 +117,22 @@ def test_a1_after_a_good_update_everything_passes(tmp_path):
     assert all(ok for _, ok, _ in checks), checks
 
 
+def test_a1_a_deleted_old_copy_passes_and_a_wrong_one_fails(tmp_path):
+    old, new = b"old", b"new"
+    sums = (hashlib.sha256(old).hexdigest(), hashlib.sha256(new).hexdigest())
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    assert all(ok for _, ok, _ in updater.check_a1(make_folder(tmp_path / "a", new), OLD, *sums))
+    wrong = make_folder(tmp_path / "b", new, old=b"something else")
+    assert any(not ok and ".old" in t for t, ok, _ in updater.check_a1(wrong, OLD, *sums))
+
+
 def test_a1_an_update_that_never_happened_fails(tmp_path):
     old = (FIX / "fake_app_v0.6.0.bin").read_bytes()
     new = (FIX / "fake_app_v0.6.1.bin").read_bytes()
     d = make_folder(tmp_path, old)  # still the old exe, no .old
     checks = updater.check_a1(d, OLD, hashlib.sha256(old).hexdigest(), hashlib.sha256(new).hexdigest())
-    assert sum(1 for _, ok, _ in checks if not ok) >= 2
+    assert sum(1 for _, ok, _ in checks if not ok) >= 1  # the exe is not the new version
 
 
 def test_a1_a_temp_file_left_behind_fails(tmp_path):

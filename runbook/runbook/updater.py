@@ -120,8 +120,9 @@ def check_a1(folder: str | Path, exe_name: str, old_sha: str, new_sha: str) -> l
     old_now = sha256_file(old_file) if old_file.exists() else "missing"
     return [
         ("the exe is now the published new version", now == new_sha, f"sha256 {now[:16]}, published {new_sha[:16]}"),
-        (f"{exe_name}.old is left, and is the old version", left["old"] and old_now == old_sha,
-         f"sha256 {old_now[:16]}, old was {old_sha[:16]}"),
+        # The new version deletes the `.old` copy on its start; a copy still there must be the old version.
+        (f"{exe_name}.old is gone, or is the old version", not left["old"] or old_now == old_sha,
+         "deleted by the new version" if not left["old"] else f"sha256 {old_now[:16]}, old was {old_sha[:16]}"),
         ("update_temp.exe is gone", not left["temp"], "still there" if left["temp"] else ""),
     ]
 
