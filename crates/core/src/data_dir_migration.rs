@@ -24,16 +24,37 @@ pub enum Migration {
 
 /// The old folder of `new`: the same parent, named [`OLD_IDENTIFIER`].
 pub fn old_dir_of(new: &Path) -> Option<PathBuf> {
-    let _ = new;
-    None
+    Some(new.parent()?.join(OLD_IDENTIFIER))
 }
 
 /// Moves the folder named [`OLD_IDENTIFIER`] beside `new` to `new`. A `new` folder that exists
 /// but is empty (something made it before this ran) is replaced; one with files in it is never
 /// touched.
 pub fn migrate_dir(new: &Path) -> Migration {
-    let _ = new;
-    Migration::NothingToMove
+    let Some(old) = old_dir_of(new) else {
+        return Migration::NothingToMove;
+    };
+    if !old.is_dir() {
+        return Migration::NothingToMove;
+    }
+    if new.exists() {
+        if !new.is_dir() {
+            return Migration::Failed(format!("{} is a file", new.display()));
+        }
+        match std::fs::read_dir(new).map(|mut entries| entries.next().is_none()) {
+            Ok(true) => {
+                if let Err(e) = std::fs::remove_dir(new) {
+                    return Migration::Failed(e.to_string());
+                }
+            }
+            Ok(false) => return Migration::BothExist,
+            Err(e) => return Migration::Failed(e.to_string()),
+        }
+    }
+    match std::fs::rename(&old, new) {
+        Ok(()) => Migration::Moved,
+        Err(e) => Migration::Failed(e.to_string()),
+    }
 }
 
 #[cfg(test)]
