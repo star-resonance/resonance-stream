@@ -1,6 +1,6 @@
-# 🛠️ Resonance Stream Build Guide
+# 🛠️ SRchat (스레챗) Build Guide
 
-How to build **Resonance Stream** from source. The app is a Cargo workspace:
+How to build **SRchat (스레챗)** from source. The app is a Cargo workspace:
 a Tauri 2 backend (`src-tauri/`), a Leptos frontend compiled to WebAssembly (`src/`),
 and two platform-independent crates (`crates/core`, `crates/types`).
 
@@ -69,6 +69,6 @@ push (`.github/workflows/ci.yml`). See `CLAUDE.md` for which check covers which 
 
 - **First launch downloads:** the AI model (its URL comes from the project's metadata
   gist), the `llama-server` Vulkan build (from this repository's releases) and the user
-  dictionary. They are stored in `%APPDATA%\com.enjay.bpsr.resonance-stream`.
+  dictionary. They are stored in `%APPDATA%\com.enjay.srchat`.
 - **Firewall:** on first launch the app asks to add a firewall rule for packet capture.
 - **Administrator rights** are required for the raw socket.
