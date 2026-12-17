@@ -2,7 +2,8 @@ name: Real-app smoke (PR)
 
 # Runs the real-app smoke (bridge-smoke.yml) on a pull request that can break it: one that changes
 # the app, the crates, the ui, the runbook pipelines or the build and dependency files
-# (`.github/scripts/smoke-relevant.sh` decides). Before this, only Candidate ran it, so a break
+# (`.github/scripts/smoke-relevant.sh` decides; a version bump alone in Cargo.toml and Cargo.lock does not
+# count: the release's version PR cannot change what the smoke runs). Before this, only Candidate ran it, so a break
 # (#448's translator gate) showed up at the release candidate, not on the PR.
 #
 # Always reports, like hint-sync.yml: the `result` job runs on every pull request and is the check
@@ -43,7 +44,7 @@ jobs:
         run: |
           # HEAD is the merge of the PR into main; HEAD^1 is main, so this is the PR's own change.
           git diff --name-only HEAD^1 HEAD | tee changed.txt
-          relevant=$(SMOKE_RELEVANT_VERBOSE=1 bash .github/scripts/smoke-relevant.sh < changed.txt)
+          relevant=$(SMOKE_RELEVANT_VERBOSE=1 bash .github/scripts/smoke-relevant.sh HEAD^1 HEAD < changed.txt)
           echo "relevant=$relevant" >> "$GITHUB_OUTPUT"
           if [ "$relevant" = true ]; then
             echo "This change can break the real-app smoke: it runs."
