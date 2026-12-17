@@ -15,6 +15,10 @@ pub enum Migration {
     NothingToMove,
     /// The old folder now has the new name.
     Moved,
+    /// The whole folder could not be renamed (Windows will not rename a folder while a file in it
+    /// is open, e.g. the in-game DLL a running game holds), so the entries were moved one by one;
+    /// these stayed in the old folder.
+    MovedExcept(Vec<String>),
     /// Both folders hold files: nothing moved, the old one stays as it is for the user.
     BothExist,
     /// The move failed (a file in use, no permission); the old folder is untouched. The text is
@@ -55,6 +59,13 @@ pub fn migrate_dir(new: &Path) -> Migration {
         Ok(()) => Migration::Moved,
         Err(e) => Migration::Failed(e.to_string()),
     }
+}
+
+/// Moves every entry of `old` into `new` one by one, for when the folder itself cannot be
+/// renamed. An entry that cannot move, or whose name is already in `new`, stays in `old`.
+pub fn move_entries(old: &Path, new: &Path) -> Migration {
+    let _ = (old, new);
+    Migration::Moved
 }
 
 #[cfg(test)]
@@ -161,5 +172,52 @@ mod tests {
 
         assert!(matches!(migrate_dir(&new), Migration::Failed(_)));
         assert!(old.join("config.json").exists());
+    }
+
+    #[test]
+    fn entries_that_cannot_move_stay_in_the_old_folder() {
+        let p = parent();
+        let old = old_in(&p);
+        fs::create_dir_all(old.join("models")).unwrap();
+        fs::create_dir_all(old.join("bin")).unwrap();
+        fs::write(old.join("config.json"), "{}").unwrap();
+        fs::write(old.join("bin/dll"), "locked").unwrap();
+        let new = p.join("new");
+        // The name is taken in the new folder, the same effect on the move as a locked entry.
+        fs::create_dir_all(new.join("bin")).unwrap();
+
+        assert_eq!(
+            move_entries(&old, &new),
+            Migration::MovedExcept(vec!["bin".to_string()])
+        );
+        assert!(new.join("config.json").exists());
+        assert!(new.join("models").exists());
+        assert_eq!(fs::read_to_string(old.join("bin/dll")).unwrap(), "locked");
+        assert!(!old.join("config.json").exists());
+    }
+
+    #[test]
+    fn when_every_entry_moves_the_old_folder_is_removed() {
+        let p = parent();
+        let old = old_in(&p);
+        fs::create_dir_all(&old).unwrap();
+        fs::write(old.join("config.json"), "{}").unwrap();
+        let new = p.join("new");
+
+        assert_eq!(move_entries(&old, &new), Migration::Moved);
+        assert!(!old.exists());
+        assert!(new.join("config.json").exists());
+    }
+
+    #[test]
+    fn when_nothing_can_move_it_is_a_failure() {
+        let p = parent();
+        let old = old_in(&p);
+        fs::create_dir_all(old.join("bin")).unwrap();
+        let new = p.join("new");
+        fs::create_dir_all(new.join("bin")).unwrap();
+
+        assert!(matches!(move_entries(&old, &new), Migration::Failed(_)));
+        assert!(old.join("bin").exists());
     }
 }
