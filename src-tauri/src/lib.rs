@@ -73,6 +73,7 @@ pub fn run() {
             if let Ok(data_dir) = app_dirs::data(&handle) {
                 panic_hook::set_log_dir(&data_dir);
             }
+            services::downloader::clean_up_old_exe();
             window::prewarm_popups(handle.clone());
             // --- STATE FIRST: everything below logs through it and reads its config ---
             let mut config = read_config_file(&handle);

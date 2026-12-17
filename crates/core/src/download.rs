@@ -388,8 +388,8 @@ pub fn install_swap(current: &Path, temp: &Path, old: &Path) -> Result<(), Strin
 
 /// Where `install_swap` leaves the previous exe: `<exe name>.old` beside `current`.
 pub fn old_exe_path(current: &Path) -> std::path::PathBuf {
-    let _ = current;
-    std::path::PathBuf::new()
+    let name = current.file_name().unwrap_or_default().to_string_lossy();
+    current.with_file_name(format!("{name}.old"))
 }
 
 /// What [`remove_old_exe`] found.
@@ -408,8 +408,22 @@ pub enum OldExe {
 /// exe, so the update only renames it; this runs on a later start, retrying for the moment the
 /// old process is still shutting down. Only `<this exe's name>.old` is touched.
 pub fn remove_old_exe(current: &Path, attempts: u32, pause: Duration) -> OldExe {
-    let _ = (current, attempts, pause);
-    OldExe::NoneFound
+    let old = old_exe_path(current);
+    if !old.exists() {
+        return OldExe::NoneFound;
+    }
+    let mut last = String::new();
+    for attempt in 0..attempts.max(1) {
+        if attempt > 0 {
+            std::thread::sleep(pause);
+        }
+        match std::fs::remove_file(&old) {
+            Ok(()) => return OldExe::Removed,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return OldExe::Removed,
+            Err(e) => last = e.to_string(),
+        }
+    }
+    OldExe::Failed(last)
 }
 
 /// Is `remote` a newer version than `current`? Versions that both parse as

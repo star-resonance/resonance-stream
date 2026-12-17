@@ -1,6 +1,6 @@
 use super::ProgressPayload;
 use crate::AppState;
-use log::info;
+use log::{info, warn};
 use resonance_core::test_env::UpdateState;
 use resonance_core::update_feed::UpdateFeed;
 use resonance_core::update_signature::verify_with_app_keys;
@@ -121,10 +121,9 @@ pub fn install_update_and_restart(app: &AppHandle) -> Result<(), String> {
 
     let current_exe = env::current_exe().map_err(|e| e.to_string())?;
     let current_dir = current_exe.parent().ok_or("Failed to get exe directory")?;
-    let exe_name = current_exe.file_name().unwrap().to_string_lossy();
 
     let temp_exe = current_dir.join("update_temp.exe");
-    let old_exe = current_dir.join(format!("{}.old", exe_name));
+    let old_exe = resonance_core::download::old_exe_path(&current_exe);
 
     // Check again what is about to be installed: the file has sat on disk
     // since the download.
@@ -153,4 +152,31 @@ pub fn install_update_and_restart(app: &AppHandle) -> Result<(), String> {
     app.exit(0);
 
     Ok(())
+}
+
+/// Deletes the `.old` exe a previous update left beside this one (Windows only renames a running
+/// exe, see `install_swap`). On its own thread: the process that started this one may still be
+/// shutting down for a few seconds. A failure is logged and tried again on the next start.
+pub fn clean_up_old_exe() {
+    use resonance_core::download::{remove_old_exe, OldExe};
+
+    // A test run's `.old` is evidence the runbook reads, and its exe is a copy.
+    if crate::test_env::dirs().is_some() {
+        return;
+    }
+    let Ok(current) = env::current_exe() else {
+        return;
+    };
+    let spawned = std::thread::Builder::new()
+        .name("old-exe-cleanup".into())
+        .spawn(
+            move || match remove_old_exe(&current, 20, Duration::from_millis(500)) {
+                OldExe::NoneFound => {}
+                OldExe::Removed => info!("Deleted the previous version's exe (.old)"),
+                OldExe::Failed(e) => warn!("Could not delete the previous version's .old exe: {e}"),
+            },
+        );
+    if let Err(e) = spawned {
+        warn!("Could not start the .old cleanup: {e}");
+    }
 }
