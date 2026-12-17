@@ -334,10 +334,20 @@ def test_scan_copies_of_a_missing_folder_is_empty(tmp_path):
     assert updater.scan_copies(tmp_path / "nope") == []
 
 
+def test_a_config_still_under_the_old_identifier_is_found_there(tmp_path):
+    old = tmp_path / "com.enjay.bpsr.resonance-stream"
+    old.mkdir()
+    (old / "config.json").write_text("{}")
+    assert updater.app_config_path({"APPDATA": str(tmp_path)}).parent == old
+    (tmp_path / "com.enjay.srchat").mkdir()
+    (tmp_path / "com.enjay.srchat" / "config.json").write_text("{}")
+    assert updater.app_config_path({"APPDATA": str(tmp_path)}).parent.name == "com.enjay.srchat"
+
+
 # --- the app only offers an update once setup is done (init_done) ------------------------------------------
 def test_the_config_path_is_under_appdata_with_the_apps_identifier():
     p = updater.app_config_path({"APPDATA": r"C:\Users\kade\AppData\Roaming"})
-    assert p.name == "config.json" and p.parent.name == "com.enjay.bpsr.resonance-stream"
+    assert p.name == "config.json" and p.parent.name == "com.enjay.srchat"
 
 
 def test_the_config_path_needs_appdata():

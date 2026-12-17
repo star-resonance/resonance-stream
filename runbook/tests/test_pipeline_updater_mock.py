@@ -34,7 +34,7 @@ def env(monkeypatch, tmp_path):
     monkeypatch.setenv("FAKE_APP_STALL_AFTER", "2")
     monkeypatch.setenv("FAKE_APP_LIFETIME", "120")
     monkeypatch.setenv("APPDATA", str(tmp_path / "appdata"))
-    config = tmp_path / "appdata" / "com.enjay.bpsr.resonance-stream"
+    config = tmp_path / "appdata" / "com.enjay.srchat"
     config.mkdir(parents=True)
     (config / "config.json").write_text('{"init_done": true}')
     yield exe

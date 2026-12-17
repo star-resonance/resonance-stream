@@ -378,7 +378,8 @@ def scan_copies(runs_dir: str | Path) -> list[dict]:
 # The update dialog is only offered by an app that has finished setup (hydration.rs: the check runs in the
 # `init_done` branch; a new user gets the wizard, which never offers an app update). A fresh copy with no
 # config therefore cannot be updated -- the notebook marks setup done, with consent and an undo.
-APP_IDENTIFIER = "com.enjay.bpsr.resonance-stream"  # src-tauri/tauri.conf.json
+APP_IDENTIFIER = "com.enjay.srchat"  # src-tauri/tauri.conf.json
+OLD_APP_IDENTIFIER = "com.enjay.bpsr.resonance-stream"  # builds before the rename to srchat
 BACKUP_SUFFIX = ".runbook-backup"
 
 
@@ -389,7 +390,10 @@ def app_config_path(env: dict | None = None) -> Path:
     appdata = env.get("APPDATA")
     if not appdata:
         raise ValueError("APPDATA is not set -- this check is for Windows")
-    return Path(appdata) / APP_IDENTIFIER / "config.json"
+    path = Path(appdata) / APP_IDENTIFIER / "config.json"
+    old = Path(appdata) / OLD_APP_IDENTIFIER / "config.json"
+    # A build from before the rename keeps its settings under the old name until the new app first starts.
+    return old if old.exists() and not path.exists() else path
 
 
 def _read_config(path: Path) -> dict:

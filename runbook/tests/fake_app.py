@@ -1257,7 +1257,7 @@ def main() -> int:
         print(json.dumps(app.status))
         return 0
     if os.environ.get("FAKE_APP_TOUCH_REAL") == "1" and os.environ.get("APPDATA"):
-        real = Path(os.environ["APPDATA"]) / "com.enjay.bpsr.resonance-stream" / "config.json"
+        real = Path(os.environ["APPDATA"]) / "com.enjay.srchat" / "config.json"
         real.parent.mkdir(parents=True, exist_ok=True)
         real.write_text(json.dumps({"touched": time.time()}), encoding="utf-8")
     data = flags.get("data-dir")

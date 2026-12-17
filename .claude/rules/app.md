@@ -55,10 +55,11 @@ src-tauri/            app crate (resonance-stream, lib resonance_stream_lib)
 
 ## Chat sending and the in-game DLL
 
-- **Only the pinned DLL, from APPDATA per version:** `%APPDATA%\com.enjay.bpsr.resonance-stream\bin\ingame\<version>\resonance_ingame.dll`
+- **Only the pinned DLL, from APPDATA per version:** `%APPDATA%\com.enjay.srchat\bin\ingame\<version>\resonance_ingame.dll`
   (`module_dir`, `crates/core/src/ingame_fetch.rs`); the app never loads from beside the exe. It is hashed through
   the handle the app holds open and compared with the build's pin before the load; no pin or a mismatch means no load.
   The debug-build path override (`pin::dll_path_override`) is a dev convenience.
+- **Folder rename (srchat):** the data and config folders were `com.enjay.bpsr.resonance-stream` before the identifier became `com.enjay.srchat`; a first plugin (`legacy-dirs`, `app_dirs::migrate_legacy`, `data_dir_migration`) moves them before the windows exist. A DLL held open by a running game keeps its folder from being renamed: the rest moves entry by entry and `bin` stays behind (logged).
 - **The DLL is downloaded on opt-in** (`downloader/ingame_module.rs`, `ensure_module`): when the setting turns on, at
   start-up with it on, and when a send finds no file (`SendError::DllDownloading`). The release is the app's own tag
   when its `SHA256SUMS` lists the DLL with the exe's pin, else the newest matching `-rc.<N>` prerelease
