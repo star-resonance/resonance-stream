@@ -418,8 +418,8 @@ jobs:
           TREE: ${{ needs.check.outputs.tree }}
         run: |
           set -euo pipefail
-          exe="Resonance-Stream-$FINAL.exe"
-          dll="Resonance-Stream-$FINAL-ingame.dll"
+          exe="srchat-$FINAL.exe"
+          dll="srchat-$FINAL-ingame.dll"
           commit=$GITHUB_SHA
           if [ "$STAMP" = true ]; then
             # The release commit: the main commit plus the two stamped files, nothing else, and only

@@ -20,7 +20,7 @@ are `scripts/release.py` (tests: `python3 -m unittest discover -s scripts -p 'te
 (`TAURI_SIGNING_PRIVATE_KEY`, `..._PASSWORD`). The exe carries the final version and no test flags; the
 `test-env` exe exists only as a workflow artifact for the smoke test and is in no release. Candidate builds the
 DLL first (`just ingame-build`), pins its hash into the exe, proves the shipped DLL is the pinned one, then signs
-it like the exe (same key), verifies it, and lists the exe, the DLL (`Resonance-Stream-v<version>-ingame.dll`,
+it like the exe (same key), verifies it, and lists the exe, the DLL (`srchat-v<version>-ingame.dll`,
 `release_dll_asset`) and both `.sig` in `SHA256SUMS`; the prerelease's `latest.json` carries `ingame_url` and
 `ingame_signature`. Promote downloads the four files (an rc made before the DLL was signed fails early: run
 Candidate again), checks `SHA256SUMS` lists exactly those names and the signatures against the app's public keys,

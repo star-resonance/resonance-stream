@@ -70,7 +70,7 @@ pub fn own_tag(version: &str) -> String {
 /// The module's asset name. Every asset of a release, rc included, carries the final
 /// version in its name.
 pub fn dll_asset(version: &str) -> String {
-    format!("Resonance-Stream-v{version}-ingame.dll")
+    format!("srchat-v{version}-ingame.dll")
 }
 
 /// The module's signature asset.

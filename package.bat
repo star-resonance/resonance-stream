@@ -2,7 +2,7 @@
 setlocal enabledelayedexpansion
 
 :: --- Configuration ---
-set APP_NAME=Resonance-Stream
+set APP_NAME=srchat
 set OUTPUT_DIR=dist
 
 :: [1/2] Build the in-game DLL (the only build path: it links the C runtime statically
