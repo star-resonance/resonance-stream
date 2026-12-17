@@ -1,4 +1,4 @@
-# 🛰️ Resonance Stream (English)
+# 🛰️ 스레챗 (SRchat) (English)
 
 **Blue Protocol: Star Resonance (BPSR) Real-time Packet-Sniffing Translator**
 
@@ -14,7 +14,7 @@
 
 ![compact-mode](https://github.com/user-attachments/assets/733550a1-f05e-49b4-9b5a-2ab83756fdb7)
 
-**Resonance Stream** sniffs the network packets sent by the Blue Protocol game server to extract and translate chat. This brings the game chat into its own UI, with features such as nickname search, message search and keyword alerts. Japanese chat that needs translating is translated in real time by a built-in AI model, fine-tuned on in-game chat data so that it uses the terms players actually use. [Project link](https://github.com/enjay27/resonance-lab)
+**SRchat (스레챗)** sniffs the network packets sent by the Blue Protocol game server to extract and translate chat. This brings the game chat into its own UI, with features such as nickname search, message search and keyword alerts. Japanese chat that needs translating is translated in real time by a built-in AI model, fine-tuned on in-game chat data so that it uses the terms players actually use. [Project link](https://github.com/enjay27/resonance-lab)
 
 ### ✨ Key Features
 
@@ -35,18 +35,19 @@
 
 ### Installation
 
-1. Download `resonance-stream.exe` from the latest [Release].
-2. Run `resonance-stream.exe` **as Administrator**.
+1. Download `srchat-v<version>.exe` from the latest [Release].
+2. Run `srchat-v<version>.exe` **as Administrator**.
 
 ---
 
 ## 🗑️ Uninstall Guide
 
-With translation enabled, **Resonance Stream** uses about **2.3 GB** of data for translation. When uninstalling, please check the following.
+With translation enabled, **SRchat (스레챗)** uses about **2.3 GB** of data for translation. When uninstalling, please check the following.
 
 1. **Open the app data folder**: Press the "Open App Data folder" button at the bottom of the settings window to open the folder with the additional files.
 2. **Delete the data**: Remove all files in that folder.
-3. **Manual check (optional)**: Delete the `%APPDATA%\com.enjay.bpsr.resonance-stream` folder directly.
+3. **Manual check (optional)**: Delete the `%APPDATA%\com.enjay.srchat` folder directly.
+   (The old `%APPDATA%\com.enjay.bpsr.resonance-stream` folder is moved here automatically on first start.)
 
 ---
 

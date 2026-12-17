@@ -37,7 +37,7 @@ release_new_version_problem() {
 # The exe's file name on the release. The app fetches its signature from the
 # same URL plus ".sig", so the two assets are always <name> and <name>.sig.
 release_asset() {
-  printf 'Resonance-Stream-%s.exe\n' "$1"
+  printf 'srchat-%s.exe\n' "$1"
 }
 
 # Where the app downloads the exe from: <repo> is "owner/name".
@@ -48,7 +48,7 @@ release_download_url() {
 # The in-game DLL's file name on a release: the DLL on disk is resonance_ingame.dll,
 # the asset carries the final version. Its signature is <name>.sig.
 release_dll_asset() {
-  printf 'Resonance-Stream-%s-ingame.dll\n' "$1"
+  printf 'srchat-%s-ingame.dll\n' "$1"
 }
 
 # Where the DLL is downloaded from: <repo> is "owner/name", <tag> the release

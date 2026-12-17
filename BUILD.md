@@ -1,6 +1,6 @@
-# 🛠️ Resonance Stream 빌드 가이드
+# 🛠️ 스레챗(SRchat) 빌드 가이드
 
-**Resonance Stream**을 소스 코드에서 빌드하는 방법입니다. 이 앱은 하나의 Cargo 워크스페이스로,
+**스레챗(SRchat)**을 소스 코드에서 빌드하는 방법입니다. 이 앱은 하나의 Cargo 워크스페이스로,
 Tauri 2 백엔드(`src-tauri/`), WebAssembly로 컴파일되는 Leptos 프론트엔드(`src/`),
 그리고 플랫폼에 독립적인 두 크레이트(`crates/core`, `crates/types`)로 구성됩니다.
 
@@ -66,6 +66,6 @@ just check
 
 - **최초 실행 시 다운로드:** AI 모델(URL은 프로젝트 메타데이터 gist에서 가져옴), `llama-server`
   Vulkan 빌드(이 저장소의 릴리스에서 다운로드), 사용자 사전. 모두
-  `%APPDATA%\com.enjay.bpsr.resonance-stream`에 저장됩니다.
+  `%APPDATA%\com.enjay.srchat`에 저장됩니다.
 - **방화벽:** 최초 실행 시 패킷 감지를 위한 방화벽 규칙 추가 여부를 묻습니다.
 - Raw Socket 사용을 위해 **관리자 권한**이 필요합니다.

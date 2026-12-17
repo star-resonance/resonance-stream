@@ -1,4 +1,4 @@
-# 🛰️ Resonance Stream
+# 🛰️ 스레챗 (SRchat)
 
 **Blue Protocol: Star Resonance (BPSR) Real-time Packet-Sniffing Translator**
 
@@ -12,7 +12,7 @@
 
 ![compact-mode](https://github.com/user-attachments/assets/733550a1-f05e-49b4-9b5a-2ab83756fdb7)
 
-**Resonance Stream**은 블루 프로토콜 게임 서버의 네트워크 패킷을 스니핑하여 대화 내용을 추출하고 번역합니다. 이를 통해 UI 에 채팅 내용을 그대로 가져올 수 있으며, 닉네임 검색, 대화 내용 검색, 키워드 알림 등의 다양한 기능을 제공합니다. 또한 번역이 필요한 일본어 채팅의 경우에는 AI 모델을 탑재하여 실시간 번역을 제공합니다. 일본어 번역은 실제 게임에서 사용하는 용어로 번역하기 위해 게임 내 채팅 데이터로 파인튜닝을 진행합니다. [프로젝트 링크](https://github.com/enjay27/resonance-lab)
+**스레챗(SRchat)**은 블루 프로토콜 게임 서버의 네트워크 패킷을 스니핑하여 대화 내용을 추출하고 번역합니다. 이를 통해 UI 에 채팅 내용을 그대로 가져올 수 있으며, 닉네임 검색, 대화 내용 검색, 키워드 알림 등의 다양한 기능을 제공합니다. 또한 번역이 필요한 일본어 채팅의 경우에는 AI 모델을 탑재하여 실시간 번역을 제공합니다. 일본어 번역은 실제 게임에서 사용하는 용어로 번역하기 위해 게임 내 채팅 데이터로 파인튜닝을 진행합니다. [프로젝트 링크](https://github.com/enjay27/resonance-lab)
 
 ### ✨ 핵심 기능 (Key Features)
 
@@ -33,8 +33,8 @@
 
 ### 설치 방법
 
-1. 최신 [Release] 섹션에서 `resonance-stream.exe` 파일을 다운로드합니다.
-2. `resonance-stream.exe`를 **관리자 권한**으로 실행합니다.
+1. 최신 [Release] 섹션에서 `srchat-v<버전>.exe` 파일을 다운로드합니다.
+2. `srchat-v<버전>.exe`를 **관리자 권한**으로 실행합니다.
 
 ### 업데이트가 0%에서 멈출 때 (0.6.0)
 
@@ -44,11 +44,12 @@
 
 ## 🗑️ 삭제 안내 (Uninstall Guide)
 
-**Resonance Stream**의 변역 기능을 사용할 경우, 번역을 위해 약 **2.3GB**의 데이터를 사용합니다. 프로그램을 삭제하실 때 다음 사항을 확인해 주세요.
+**스레챗(SRchat)**의 변역 기능을 사용할 경우, 번역을 위해 약 **2.3GB**의 데이터를 사용합니다. 프로그램을 삭제하실 때 다음 사항을 확인해 주세요.
 
 1. **앱 데이터 폴더 확인**: 프로그램의 설정 창 맨 밑의 App Data 폴더 열기 버튼을 눌러 프로그램 추가 설치 파일 폴더를 엽니다.
 2. **데이터 삭제**: 폴더 내의 모든 설치 파일을 제거합니다.
-3. **수동 확인 (선택 사항)**: `%APPDATA%\com.enjay.bpsr.resonance-stream` 폴더를 직접 삭제하시면 됩니다.
+3. **수동 확인 (선택 사항)**: `%APPDATA%\com.enjay.srchat` 폴더를 직접 삭제하시면 됩니다.
+   (이전 버전의 `%APPDATA%\com.enjay.bpsr.resonance-stream` 폴더는 처음 실행할 때 이 폴더로 자동으로 옮겨집니다.)
 
 ---
 

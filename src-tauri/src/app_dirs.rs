@@ -23,6 +23,40 @@ pub fn data(app: &AppHandle) -> tauri::Result<PathBuf> {
     }
 }
 
+/// Moves the folders of the old bundle identifier (`com.enjay.bpsr.resonance-stream`) to the new
+/// ones. Runs first in `setup`, before anything reads or creates a file there. A test run
+/// (`--data-dir`) never touches the real folders.
+pub fn migrate_legacy(app: &AppHandle) {
+    use resonance_core::data_dir_migration::{migrate_dir, Migration};
+
+    if crate::test_env::dirs().is_some() {
+        return;
+    }
+    // On Windows both are `%APPDATA%\<identifier>`: the second call finds nothing left to move.
+    for new in [app.path().app_config_dir(), app.path().app_data_dir()]
+        .into_iter()
+        .flatten()
+    {
+        match migrate_dir(&new) {
+            Migration::NothingToMove => {}
+            Migration::Moved => log::info!("Moved the old data folder to {}", new.display()),
+            Migration::MovedExcept(left) => log::warn!(
+                "Moved the old data folder to {}; these stayed behind (in use?): {}",
+                new.display(),
+                left.join(", ")
+            ),
+            Migration::BothExist => log::warn!(
+                "Old and new data folders both hold files; the old one is left in place ({})",
+                new.display()
+            ),
+            Migration::Failed(e) => log::error!(
+                "Could not move the old data folder to {}: {e}. The app starts without its old data.",
+                new.display()
+            ),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::path::{Path, PathBuf};

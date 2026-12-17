@@ -53,7 +53,18 @@ pub fn run() {
         )
         .build();
 
+    // Moves the folders of the old bundle identifier. A plugin, not `setup`: Tauri creates the
+    // windows from the config before `setup` runs, and the window-state plugin reads its file as
+    // each one is created, so the move has to come first (plugins are initialised in this order).
+    let legacy_dirs = tauri::plugin::Builder::<tauri::Wry>::new("legacy-dirs")
+        .setup(|app, _api| {
+            app_dirs::migrate_legacy(app);
+            Ok(())
+        })
+        .build();
+
     let mut builder = tauri::Builder::default()
+        .plugin(legacy_dirs)
         // Before the windows exist: `set_click_through` reads it.
         .manage(click_through::ClickThroughState::default())
         .on_window_event(window::on_window_event)
@@ -62,6 +73,7 @@ pub fn run() {
             if let Ok(data_dir) = app_dirs::data(&handle) {
                 panic_hook::set_log_dir(&data_dir);
             }
+            services::downloader::clean_up_old_exe();
             window::prewarm_popups(handle.clone());
             // --- STATE FIRST: everything below logs through it and reads its config ---
             let mut config = read_config_file(&handle);
@@ -136,7 +148,7 @@ pub fn run() {
                 &handle,
                 SystemLogLevel::Info,
                 "Backend",
-                "Initializing Resonance Stream...",
+                "Initializing srchat...",
             );
 
             let is_admin = is_elevated::is_elevated();

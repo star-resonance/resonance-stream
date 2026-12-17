@@ -46,7 +46,7 @@ fn PopupTitleBar(title: &'static str) -> impl IntoView {
         <div class="relative z-[60] flex items-center h-8 pl-3 shrink-0 border-b border-base-content/5 bg-base-300 select-none" data-tauri-drag-region>
             <div class="flex items-baseline gap-2 min-w-0 flex-1 pointer-events-none">
                 <span class="text-[11px] font-bold text-base-content/80 truncate">{title}</span>
-                <span class="text-[10px] text-base-content/40 truncate">{concat!("Resonance Stream v", env!("CARGO_PKG_VERSION"))}</span>
+                <span class="text-[10px] text-base-content/40 truncate">{concat!("스레챗 v", env!("CARGO_PKG_VERSION"))}</span>
             </div>
             <div class="flex h-8 ml-2 no-drag">
                 <button class=WINDOW_BUTTON title="최소화"

@@ -120,8 +120,9 @@ def check_a1(folder: str | Path, exe_name: str, old_sha: str, new_sha: str) -> l
     old_now = sha256_file(old_file) if old_file.exists() else "missing"
     return [
         ("the exe is now the published new version", now == new_sha, f"sha256 {now[:16]}, published {new_sha[:16]}"),
-        (f"{exe_name}.old is left, and is the old version", left["old"] and old_now == old_sha,
-         f"sha256 {old_now[:16]}, old was {old_sha[:16]}"),
+        # The new version deletes the `.old` copy on its start; a copy still there must be the old version.
+        (f"{exe_name}.old is gone, or is the old version", not left["old"] or old_now == old_sha,
+         "deleted by the new version" if not left["old"] else f"sha256 {old_now[:16]}, old was {old_sha[:16]}"),
         ("update_temp.exe is gone", not left["temp"], "still there" if left["temp"] else ""),
     ]
 
@@ -364,7 +365,7 @@ def scan_copies(runs_dir: str | Path) -> list[dict]:
     if not runs_dir.is_dir():
         return rows
     for folder in sorted(p for p in runs_dir.iterdir() if p.is_dir()):
-        exes = [e for e in folder.glob("Resonance-Stream-*.exe")]
+        exes = [e for pattern in ("srchat-*.exe", "Resonance-Stream-*.exe") for e in folder.glob(pattern)]  # releases before the rename
         exe = exes[0] if exes else None
         rows.append({
             "folder": folder.name,
@@ -378,7 +379,8 @@ def scan_copies(runs_dir: str | Path) -> list[dict]:
 # The update dialog is only offered by an app that has finished setup (hydration.rs: the check runs in the
 # `init_done` branch; a new user gets the wizard, which never offers an app update). A fresh copy with no
 # config therefore cannot be updated -- the notebook marks setup done, with consent and an undo.
-APP_IDENTIFIER = "com.enjay.bpsr.resonance-stream"  # src-tauri/tauri.conf.json
+APP_IDENTIFIER = "com.enjay.srchat"  # src-tauri/tauri.conf.json
+OLD_APP_IDENTIFIER = "com.enjay.bpsr.resonance-stream"  # builds before the rename to srchat
 BACKUP_SUFFIX = ".runbook-backup"
 
 
@@ -389,7 +391,10 @@ def app_config_path(env: dict | None = None) -> Path:
     appdata = env.get("APPDATA")
     if not appdata:
         raise ValueError("APPDATA is not set -- this check is for Windows")
-    return Path(appdata) / APP_IDENTIFIER / "config.json"
+    path = Path(appdata) / APP_IDENTIFIER / "config.json"
+    old = Path(appdata) / OLD_APP_IDENTIFIER / "config.json"
+    # A build from before the rename keeps its settings under the old name until the new app first starts.
+    return old if old.exists() and not path.exists() else path
 
 
 def _read_config(path: Path) -> dict:

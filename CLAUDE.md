@@ -1,6 +1,6 @@
 # Agent Operating Rules — resonance-stream
 
-Resonance Stream is a Windows desktop app: it sniffs Blue Protocol: Star Resonance
+스레챗 (SRchat; this repo and its crates keep the name resonance-stream) is a Windows desktop app: it sniffs Blue Protocol: Star Resonance
 chat packets (raw socket; the sniffer hooks nothing), translates Japanese chat to Korean
 through a local llama.cpp server, and shows it in a Tauri overlay. It can also send chat from
 a composer, through an opt-in in-game DLL (D-35).
