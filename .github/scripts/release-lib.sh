@@ -36,8 +36,11 @@ release_new_version_problem() {
 
 # The exe's file name on the release. The app fetches its signature from the
 # same URL plus ".sig", so the two assets are always <name> and <name>.sig.
+# No version in it (the argument, a tag, is kept for the callers): an in-app update replaces the file
+# in place and keeps its name, so a versioned name would be stale after the first update. ASCII only:
+# GitHub rewrites other characters in an asset name.
 release_asset() {
-  printf 'srchat-%s.exe\n' "$1"
+  printf 'srchat.exe\n'
 }
 
 # Where the app downloads the exe from: <repo> is "owner/name".

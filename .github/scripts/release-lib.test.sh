@@ -407,6 +407,8 @@ eq "promote names the DLL file only on the dll= line of publish" "1" "$(grep -c 
 eq "candidate names the DLL file only on the dll= line of tag (comments aside)" "1" "$(grep -v '^ *#' "$workflows/candidate.yml" | grep -c -- '-ingame\.dll')"
 eq "the prerelease carries the DLL and its signature" "1" "$(grep -cF 'gh release create "$RC" "$exe" "$exe.sig" "$dll" "$dll.sig" SHA256SUMS latest.json' "$workflows/candidate.yml")"
 eq "the stable release carries the DLL and its signature" "1" "$(grep -cF 'gh release create "$FINAL" "$exe" "$exe.sig" "$dll" "$dll.sig" SHA256SUMS latest.json' "$workflows/promote.yml")"
+eq "candidate: the hard-coded exe asset name appears once (tag)" "1" "$(grep -c '^ *exe="srchat.exe"$' "$workflows/candidate.yml")"
+eq "promote: the hard-coded exe asset name appears once (publish)" "1" "$(grep -c '^ *exe="srchat.exe"$' "$workflows/promote.yml")"
 eq "candidate: the hard-coded DLL asset name appears once (tag)" "1" "$(grep -c '^ *dll="srchat-\$FINAL-ingame.dll"$' "$workflows/candidate.yml")"
 eq "promote: the hard-coded DLL asset name appears once (publish)" "1" "$(grep -c '^ *dll="srchat-\$FINAL-ingame.dll"$' "$workflows/promote.yml")"
 eq "candidate and promote take the name from release_dll_asset in files" "1 2" "$(grep -c 'dll=\$(release_dll_asset "\$FINAL")' "$workflows/candidate.yml") $(grep -c 'dll=\$(release_dll_asset "\$FINAL")' "$workflows/promote.yml")"

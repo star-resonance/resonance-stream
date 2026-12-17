@@ -196,7 +196,7 @@ jobs:
             echo "::error::$GITHUB_REF_NAME moved from $COMMIT to $head"
             exit 1
           fi
-          exe="srchat-$FINAL.exe"
+          exe="srchat.exe"
           dll="srchat-$FINAL-ingame.dll"
           object=$(jq -n --arg tag "$FINAL" --arg sha "$COMMIT" \
                      '{tag: $tag, message: $tag, object: $sha, type: "commit"}' \
