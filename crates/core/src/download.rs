@@ -386,6 +386,32 @@ pub fn install_swap(current: &Path, temp: &Path, old: &Path) -> Result<(), Strin
     Ok(())
 }
 
+/// Where `install_swap` leaves the previous exe: `<exe name>.old` beside `current`.
+pub fn old_exe_path(current: &Path) -> std::path::PathBuf {
+    let _ = current;
+    std::path::PathBuf::new()
+}
+
+/// What [`remove_old_exe`] found.
+#[derive(Debug, PartialEq, Eq)]
+pub enum OldExe {
+    /// No `.old` copy beside the exe.
+    NoneFound,
+    /// The copy was deleted.
+    Removed,
+    /// It could not be deleted (the previous process may still be running, or the file is held
+    /// by a scanner); the text is the last OS error. The next start tries again.
+    Failed(String),
+}
+
+/// Deletes the previous exe an update left beside `current`. Windows will not delete a running
+/// exe, so the update only renames it; this runs on a later start, retrying for the moment the
+/// old process is still shutting down. Only `<this exe's name>.old` is touched.
+pub fn remove_old_exe(current: &Path, attempts: u32, pause: Duration) -> OldExe {
+    let _ = (current, attempts, pause);
+    OldExe::NoneFound
+}
+
 /// Is `remote` a newer version than `current`? Versions that both parse as
 /// semver ("0.4.0", "v0.5.1") are compared; anything else falls back to
 /// "different means newer", as before.
@@ -808,6 +834,58 @@ mod tests {
         );
         assert!(!current.exists() && !old.exists());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // --- the `.old` copy an update leaves --------------------------------
+
+    #[test]
+    fn the_old_copy_is_named_after_the_exe() {
+        let current = std::path::Path::new(r"C:\apps\srchat-v0.7.0.exe");
+        assert_eq!(
+            old_exe_path(current),
+            std::path::PathBuf::from(r"C:\apps\srchat-v0.7.0.exe.old")
+        );
+    }
+
+    #[test]
+    fn the_old_copy_is_deleted_and_nothing_else() {
+        let dir = temp_dir("old-removed");
+        let (current, _, old) = swap_paths(&dir);
+        std::fs::write(&current, b"v2").unwrap();
+        std::fs::write(&old, b"v1").unwrap();
+        let other = dir.join("other.exe.old");
+        std::fs::write(&other, b"x").unwrap();
+
+        assert_eq!(remove_old_exe(&current, 1, Duration::ZERO), OldExe::Removed);
+        assert!(!old.exists());
+        assert!(current.exists() && other.exists());
+    }
+
+    #[test]
+    fn no_old_copy_is_not_an_error() {
+        let dir = temp_dir("old-none");
+        let (current, _, _) = swap_paths(&dir);
+        std::fs::write(&current, b"v2").unwrap();
+        assert_eq!(
+            remove_old_exe(&current, 3, Duration::ZERO),
+            OldExe::NoneFound
+        );
+    }
+
+    #[test]
+    fn an_old_copy_that_cannot_go_is_reported_and_kept() {
+        let dir = temp_dir("old-stuck");
+        let (current, _, old) = swap_paths(&dir);
+        std::fs::write(&current, b"v2").unwrap();
+        // A folder with a file in it cannot be removed as a file: stands in for a held file.
+        std::fs::create_dir_all(&old).unwrap();
+        std::fs::write(old.join("held"), b"x").unwrap();
+
+        assert!(matches!(
+            remove_old_exe(&current, 2, Duration::ZERO),
+            OldExe::Failed(_)
+        ));
+        assert!(old.exists());
     }
 
     // --- staged folders: an install appears whole or not at all (W-3) -----
