@@ -858,10 +858,10 @@ mod tests {
 
     #[test]
     fn the_old_copy_is_named_after_the_exe() {
-        let current = std::path::Path::new(r"C:\apps\srchat-v0.7.0.exe");
+        let current = std::path::Path::new(r"C:\apps\srchat.exe");
         assert_eq!(
             old_exe_path(current),
-            std::path::PathBuf::from(r"C:\apps\srchat-v0.7.0.exe.old")
+            std::path::PathBuf::from(r"C:\apps\srchat.exe.old")
         );
     }
 

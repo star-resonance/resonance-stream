@@ -35,8 +35,9 @@
 
 ### Installation
 
-1. Download `srchat-v<version>.exe` from the latest [Release].
-2. Run `srchat-v<version>.exe` **as Administrator**.
+1. Download `srchat.exe` from the latest [Release].
+2. Run `srchat.exe` **as Administrator**.
+   (You may rename the file, for example to `스레챗.exe`; the app keeps that name when it updates itself.)
 
 ---
 
