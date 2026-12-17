@@ -21,10 +21,11 @@ eq "empty refused"         "failed" "$(release_version '' 2>/dev/null || echo fa
 eq "refusal says why"      "v0.6.0-rc.x는 정식 릴리스 태그(vX.Y.Z)가 아닙니다" "$(release_version v0.6.0-rc.x 2>&1 >/dev/null || true)"
 
 # --- release_asset: the exe's file name on the release ---
-eq "asset name" "srchat-v0.6.1.exe" "$(release_asset v0.6.1)"
+eq "asset name" "srchat.exe" "$(release_asset v0.6.1)"
+eq "asset name does not carry the version (an updated file keeps its name)" "srchat.exe" "$(release_asset v0.9.0)"
 
 # --- release_download_url: where the app will fetch the exe (and <url>.sig) ---
-eq "download url" "https://github.com/o/r/releases/download/v0.6.1/srchat-v0.6.1.exe" "$(release_download_url o/r v0.6.1)"
+eq "download url" "https://github.com/o/r/releases/download/v0.6.1/srchat.exe" "$(release_download_url o/r v0.6.1)"
 
 # --- release_manifest: latest.json, the app's update feed (notes on stdin) ---
 json=$(printf 'Line one\n"quoted" \\ back\n' | release_manifest 0.6.1 2026-10-02T09:00:00Z https://x/y.exe 'c2lnbmF0dXJl')
@@ -66,7 +67,7 @@ has "pin: ... naming the path" "$res" "missing.dll"
 rm -rf "$pin_dir"
 
 # --- release_feed_problem: would the app update from this release? (feed on stdin) ---
-assets=$'latest.json\nsrchat-v0.6.1.exe\nsrchat-v0.6.1.exe.sig\nSHA256SUMS.txt'
+assets=$'latest.json\nsrchat.exe\nsrchat.exe.sig\nSHA256SUMS.txt'
 good_feed() { printf '' | release_manifest 0.6.1 2026-10-02T09:00:00Z "$(release_download_url o/r v0.6.1)" c2ln; }
 problem() { # problem <tag> <assets> <feed> [strict] -> "rc|reason"
   local out rc
@@ -82,12 +83,12 @@ eq "a healthy release has no problem" "0|" "$(problem v0.6.1 "$assets" "$(good_f
 res=$(problem v0.6.1 "${assets/latest.json/}" "$(good_feed)")
 eq  "missing latest.json: refused" "1" "${res%%|*}"
 has "missing latest.json: named"   "$res" "latest.json"
-res=$(problem v0.6.1 "${assets/srchat-v0.6.1.exe.sig/}" "$(good_feed)")
+res=$(problem v0.6.1 "${assets/srchat.exe.sig/}" "$(good_feed)")
 eq  "missing .sig: refused" "1" "${res%%|*}"
-has "missing .sig: named"   "$res" "srchat-v0.6.1.exe.sig"
-res=$(problem v0.6.1 $'latest.json\nsrchat-v0.6.1.exe.sig' "$(good_feed)")
+has "missing .sig: named"   "$res" "srchat.exe.sig"
+res=$(problem v0.6.1 $'latest.json\nsrchat.exe.sig' "$(good_feed)")
 eq  "missing exe: refused" "1" "${res%%|*}"
-has "missing exe: named"   "$res" "srchat-v0.6.1.exe"
+has "missing exe: named"   "$res" "srchat.exe"
 
 old_feed=$(printf '' | release_manifest 0.6.0 2026-10-02T09:00:00Z "$(release_download_url o/r v0.6.1)" c2ln)
 res=$(problem v0.6.1 "$assets" "$old_feed")
@@ -406,6 +407,8 @@ eq "promote names the DLL file only on the dll= line of publish" "1" "$(grep -c 
 eq "candidate names the DLL file only on the dll= line of tag (comments aside)" "1" "$(grep -v '^ *#' "$workflows/candidate.yml" | grep -c -- '-ingame\.dll')"
 eq "the prerelease carries the DLL and its signature" "1" "$(grep -cF 'gh release create "$RC" "$exe" "$exe.sig" "$dll" "$dll.sig" SHA256SUMS latest.json' "$workflows/candidate.yml")"
 eq "the stable release carries the DLL and its signature" "1" "$(grep -cF 'gh release create "$FINAL" "$exe" "$exe.sig" "$dll" "$dll.sig" SHA256SUMS latest.json' "$workflows/promote.yml")"
+eq "candidate: the hard-coded exe asset name appears once (tag)" "1" "$(grep -c '^ *exe="srchat.exe"$' "$workflows/candidate.yml")"
+eq "promote: the hard-coded exe asset name appears once (publish)" "1" "$(grep -c '^ *exe="srchat.exe"$' "$workflows/promote.yml")"
 eq "candidate: the hard-coded DLL asset name appears once (tag)" "1" "$(grep -c '^ *dll="srchat-\$FINAL-ingame.dll"$' "$workflows/candidate.yml")"
 eq "promote: the hard-coded DLL asset name appears once (publish)" "1" "$(grep -c '^ *dll="srchat-\$FINAL-ingame.dll"$' "$workflows/promote.yml")"
 eq "candidate and promote take the name from release_dll_asset in files" "1 2" "$(grep -c 'dll=\$(release_dll_asset "\$FINAL")' "$workflows/candidate.yml") $(grep -c 'dll=\$(release_dll_asset "\$FINAL")' "$workflows/promote.yml")"

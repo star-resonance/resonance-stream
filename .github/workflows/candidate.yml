@@ -418,7 +418,7 @@ jobs:
           TREE: ${{ needs.check.outputs.tree }}
         run: |
           set -euo pipefail
-          exe="srchat-$FINAL.exe"
+          exe="srchat.exe"
           dll="srchat-$FINAL-ingame.dll"
           commit=$GITHUB_SHA
           if [ "$STAMP" = true ]; then

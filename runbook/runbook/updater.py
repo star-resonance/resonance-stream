@@ -365,7 +365,7 @@ def scan_copies(runs_dir: str | Path) -> list[dict]:
     if not runs_dir.is_dir():
         return rows
     for folder in sorted(p for p in runs_dir.iterdir() if p.is_dir()):
-        exes = [e for pattern in ("srchat-*.exe", "Resonance-Stream-*.exe") for e in folder.glob(pattern)]  # releases before the rename
+        exes = [e for pattern in ("srchat*.exe", "Resonance-Stream-*.exe") for e in folder.glob(pattern)]  # srchat.exe, and the releases before the rename
         exe = exes[0] if exes else None
         rows.append({
             "folder": folder.name,
