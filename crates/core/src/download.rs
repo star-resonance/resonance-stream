@@ -672,7 +672,11 @@ mod tests {
         let late = path.clone();
         let writer = std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(40));
-            std::fs::write(late, b"{}").unwrap();
+            // Written under another name and renamed: `fs::write` creates the file empty first,
+            // and a read in between would see "" (this test failed on main that way).
+            let staging = late.with_extension("tmp");
+            std::fs::write(&staging, b"{}").unwrap();
+            std::fs::rename(&staging, late).unwrap();
         });
         let text = read_text_retrying(&path, 100, Duration::from_millis(10)).unwrap();
         writer.join().unwrap();
