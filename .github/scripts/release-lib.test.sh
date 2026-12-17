@@ -21,10 +21,10 @@ eq "empty refused"         "failed" "$(release_version '' 2>/dev/null || echo fa
 eq "refusal says why"      "v0.6.0-rc.x는 정식 릴리스 태그(vX.Y.Z)가 아닙니다" "$(release_version v0.6.0-rc.x 2>&1 >/dev/null || true)"
 
 # --- release_asset: the exe's file name on the release ---
-eq "asset name" "Resonance-Stream-v0.6.1.exe" "$(release_asset v0.6.1)"
+eq "asset name" "srchat-v0.6.1.exe" "$(release_asset v0.6.1)"
 
 # --- release_download_url: where the app will fetch the exe (and <url>.sig) ---
-eq "download url" "https://github.com/o/r/releases/download/v0.6.1/Resonance-Stream-v0.6.1.exe" "$(release_download_url o/r v0.6.1)"
+eq "download url" "https://github.com/o/r/releases/download/v0.6.1/srchat-v0.6.1.exe" "$(release_download_url o/r v0.6.1)"
 
 # --- release_manifest: latest.json, the app's update feed (notes on stdin) ---
 json=$(printf 'Line one\n"quoted" \\ back\n' | release_manifest 0.6.1 2026-10-02T09:00:00Z https://x/y.exe 'c2lnbmF0dXJl')
@@ -39,9 +39,9 @@ eq "only the five fields" "notes pub_date signature url version" "$(jq -r 'keys 
 eq "signature trimmed" "abc" "$(printf '' | release_manifest 0.6.1 2026-10-02T09:00:00Z https://x/y.exe $'abc\n' | jq -r .signature)"
 
 # --- the in-game DLL as a release asset (F-R8a-1): name, url, the two optional feed fields, the pin ---
-eq "dll asset name" "Resonance-Stream-v0.6.1-ingame.dll" "$(release_dll_asset v0.6.1)"
-eq "dll url" "https://github.com/o/r/releases/download/v0.6.1/Resonance-Stream-v0.6.1-ingame.dll" "$(release_dll_url o/r v0.6.1)"
-eq "dll url on a candidate tag, file named by the final version" "https://github.com/o/r/releases/download/v0.6.1-rc.2/Resonance-Stream-v0.6.1-ingame.dll" "$(release_dll_url o/r v0.6.1-rc.2 v0.6.1)"
+eq "dll asset name" "srchat-v0.6.1-ingame.dll" "$(release_dll_asset v0.6.1)"
+eq "dll url" "https://github.com/o/r/releases/download/v0.6.1/srchat-v0.6.1-ingame.dll" "$(release_dll_url o/r v0.6.1)"
+eq "dll url on a candidate tag, file named by the final version" "https://github.com/o/r/releases/download/v0.6.1-rc.2/srchat-v0.6.1-ingame.dll" "$(release_dll_url o/r v0.6.1-rc.2 v0.6.1)"
 djson=$(printf 'n' | release_manifest 0.6.1 2026-10-02T09:00:00Z https://x/y.exe c2ln "$(release_dll_url o/r v0.6.1)" $'ZGxs\r\n')
 eq "dll fields: seven keys" "ingame_signature ingame_url notes pub_date signature url version" "$(jq -r 'keys | join(" ")' <<<"$djson")"
 eq "dll fields: ingame_url" "$(release_dll_url o/r v0.6.1)" "$(jq -r .ingame_url <<<"$djson")"
@@ -66,7 +66,7 @@ has "pin: ... naming the path" "$res" "missing.dll"
 rm -rf "$pin_dir"
 
 # --- release_feed_problem: would the app update from this release? (feed on stdin) ---
-assets=$'latest.json\nResonance-Stream-v0.6.1.exe\nResonance-Stream-v0.6.1.exe.sig\nSHA256SUMS.txt'
+assets=$'latest.json\nsrchat-v0.6.1.exe\nsrchat-v0.6.1.exe.sig\nSHA256SUMS.txt'
 good_feed() { printf '' | release_manifest 0.6.1 2026-10-02T09:00:00Z "$(release_download_url o/r v0.6.1)" c2ln; }
 problem() { # problem <tag> <assets> <feed> [strict] -> "rc|reason"
   local out rc
@@ -82,12 +82,12 @@ eq "a healthy release has no problem" "0|" "$(problem v0.6.1 "$assets" "$(good_f
 res=$(problem v0.6.1 "${assets/latest.json/}" "$(good_feed)")
 eq  "missing latest.json: refused" "1" "${res%%|*}"
 has "missing latest.json: named"   "$res" "latest.json"
-res=$(problem v0.6.1 "${assets/Resonance-Stream-v0.6.1.exe.sig/}" "$(good_feed)")
+res=$(problem v0.6.1 "${assets/srchat-v0.6.1.exe.sig/}" "$(good_feed)")
 eq  "missing .sig: refused" "1" "${res%%|*}"
-has "missing .sig: named"   "$res" "Resonance-Stream-v0.6.1.exe.sig"
-res=$(problem v0.6.1 $'latest.json\nResonance-Stream-v0.6.1.exe.sig' "$(good_feed)")
+has "missing .sig: named"   "$res" "srchat-v0.6.1.exe.sig"
+res=$(problem v0.6.1 $'latest.json\nsrchat-v0.6.1.exe.sig' "$(good_feed)")
 eq  "missing exe: refused" "1" "${res%%|*}"
-has "missing exe: named"   "$res" "Resonance-Stream-v0.6.1.exe"
+has "missing exe: named"   "$res" "srchat-v0.6.1.exe"
 
 old_feed=$(printf '' | release_manifest 0.6.0 2026-10-02T09:00:00Z "$(release_download_url o/r v0.6.1)" c2ln)
 res=$(problem v0.6.1 "$assets" "$old_feed")
@@ -111,20 +111,20 @@ eq  "empty feed: refused" "1" "$(problem v0.6.1 "$assets" "" | cut -d'|' -f1)"
 eq  "a candidate tag is never a stable release" "1" "$(problem v0.6.1-rc.x "$assets" "$(good_feed)" | cut -d'|' -f1)"
 
 # The DLL assets and the feed's ingame_* fields (F-R8a-1): both present or both absent; strict requires them.
-dll_assets=$assets$'\nResonance-Stream-v0.6.1-ingame.dll\nResonance-Stream-v0.6.1-ingame.dll.sig'
+dll_assets=$assets$'\nsrchat-v0.6.1-ingame.dll\nsrchat-v0.6.1-ingame.dll.sig'
 dll_feed() { printf '' | release_manifest 0.6.1 2026-10-02T09:00:00Z "$(release_download_url o/r v0.6.1)" c2ln "${1-$(release_dll_url o/r v0.6.1)}" "${2-ZGxs}"; }
 eq  "dll: a healthy release with the DLL has no problem" "0|" "$(problem v0.6.1 "$dll_assets" "$(dll_feed)")"
 eq  "dll: a healthy release with the DLL passes strict" "0|" "$(problem v0.6.1 "$dll_assets" "$(dll_feed)" strict)"
 eq  "dll: no DLL files and a five-field feed: no problem" "0|" "$(problem v0.6.1 "$assets" "$(good_feed)")"
 res=$(problem v0.6.1 "$assets" "$(good_feed)" strict)
 eq  "dll: strict wants the DLL" "1" "${res%%|*}"
-has "dll: strict names it" "$res" "Resonance-Stream-v0.6.1-ingame.dll"
+has "dll: strict names it" "$res" "srchat-v0.6.1-ingame.dll"
 res=$(problem v0.6.1 "${dll_assets%.sig}" "$(dll_feed)")
 eq  "dll: the DLL without its .sig: refused" "1" "${res%%|*}"
-has "dll: ... naming the .sig" "$res" "Resonance-Stream-v0.6.1-ingame.dll.sig"
-res=$(problem v0.6.1 "${assets}"$'\nResonance-Stream-v0.6.1-ingame.dll.sig' "$(good_feed)")
+has "dll: ... naming the .sig" "$res" "srchat-v0.6.1-ingame.dll.sig"
+res=$(problem v0.6.1 "${assets}"$'\nsrchat-v0.6.1-ingame.dll.sig' "$(good_feed)")
 eq  "dll: the .sig without its DLL: refused" "1" "${res%%|*}"
-has "dll: ... naming the DLL" "$res" "Resonance-Stream-v0.6.1-ingame.dll"
+has "dll: ... naming the DLL" "$res" "srchat-v0.6.1-ingame.dll"
 res=$(problem v0.6.1 "$dll_assets" "$(good_feed)")
 eq  "dll: assets but a five-field feed: refused" "1" "${res%%|*}"
 has "dll: ... naming ingame_url" "$res" "ingame_url"
@@ -406,8 +406,8 @@ eq "promote names the DLL file only on the dll= line of publish" "1" "$(grep -c 
 eq "candidate names the DLL file only on the dll= line of tag (comments aside)" "1" "$(grep -v '^ *#' "$workflows/candidate.yml" | grep -c -- '-ingame\.dll')"
 eq "the prerelease carries the DLL and its signature" "1" "$(grep -cF 'gh release create "$RC" "$exe" "$exe.sig" "$dll" "$dll.sig" SHA256SUMS latest.json' "$workflows/candidate.yml")"
 eq "the stable release carries the DLL and its signature" "1" "$(grep -cF 'gh release create "$FINAL" "$exe" "$exe.sig" "$dll" "$dll.sig" SHA256SUMS latest.json' "$workflows/promote.yml")"
-eq "candidate: the hard-coded DLL asset name appears once (tag)" "1" "$(grep -c '^ *dll="Resonance-Stream-\$FINAL-ingame.dll"$' "$workflows/candidate.yml")"
-eq "promote: the hard-coded DLL asset name appears once (publish)" "1" "$(grep -c '^ *dll="Resonance-Stream-\$FINAL-ingame.dll"$' "$workflows/promote.yml")"
+eq "candidate: the hard-coded DLL asset name appears once (tag)" "1" "$(grep -c '^ *dll="srchat-\$FINAL-ingame.dll"$' "$workflows/candidate.yml")"
+eq "promote: the hard-coded DLL asset name appears once (publish)" "1" "$(grep -c '^ *dll="srchat-\$FINAL-ingame.dll"$' "$workflows/promote.yml")"
 eq "candidate and promote take the name from release_dll_asset in files" "1 2" "$(grep -c 'dll=\$(release_dll_asset "\$FINAL")' "$workflows/candidate.yml") $(grep -c 'dll=\$(release_dll_asset "\$FINAL")' "$workflows/promote.yml")"
 eq "candidate verifies the exe and the DLL the way the app will" "2" "$(grep -c 'example verify_update' "$workflows/candidate.yml")"
 eq "promote verifies the exe and the DLL" "2" "$(grep -c 'example verify_update' "$workflows/promote.yml")"

@@ -214,12 +214,12 @@ mod tests {
 
     const PIN: &str = "9fb6788819391714e7d08eab1a0c6b1f5c19b0651d9f80a5afa39d9109b410b2";
     const OTHER: &str = "0000000000000000000000000000000000000000000000000000000000000001";
-    const DLL: &str = "Resonance-Stream-v0.6.5-ingame.dll";
+    const DLL: &str = "srchat-v0.6.5-ingame.dll";
     const SUMS: &str = "\
-1111111111111111111111111111111111111111111111111111111111111111  Resonance-Stream-v0.6.5.exe
-2222222222222222222222222222222222222222222222222222222222222222  Resonance-Stream-v0.6.5.exe.sig
-9fb6788819391714e7d08eab1a0c6b1f5c19b0651d9f80a5afa39d9109b410b2  Resonance-Stream-v0.6.5-ingame.dll
-3333333333333333333333333333333333333333333333333333333333333333  Resonance-Stream-v0.6.5-ingame.dll.sig
+1111111111111111111111111111111111111111111111111111111111111111  srchat-v0.6.5.exe
+2222222222222222222222222222222222222222222222222222222222222222  srchat-v0.6.5.exe.sig
+9fb6788819391714e7d08eab1a0c6b1f5c19b0651d9f80a5afa39d9109b410b2  srchat-v0.6.5-ingame.dll
+3333333333333333333333333333333333333333333333333333333333333333  srchat-v0.6.5-ingame.dll.sig
 ";
 
     fn sums_with(hash: &str) -> String {
@@ -230,10 +230,10 @@ mod tests {
     fn names_and_urls_of_the_rc4_release() {
         assert_eq!(own_tag("0.6.5"), "v0.6.5");
         assert_eq!(dll_asset("0.6.5"), DLL);
-        assert_eq!(sig_asset("0.6.5"), "Resonance-Stream-v0.6.5-ingame.dll.sig");
+        assert_eq!(sig_asset("0.6.5"), "srchat-v0.6.5-ingame.dll.sig");
         assert_eq!(
             asset_url(RELEASE_REPO, "v0.6.5-rc.4", &dll_asset("0.6.5")),
-            "https://github.com/star-resonance/resonance-stream/releases/download/v0.6.5-rc.4/Resonance-Stream-v0.6.5-ingame.dll"
+            "https://github.com/star-resonance/resonance-stream/releases/download/v0.6.5-rc.4/srchat-v0.6.5-ingame.dll"
         );
         assert_eq!(
             releases_api_url(RELEASE_REPO),
@@ -273,7 +273,7 @@ mod tests {
     fn sums_hash_reads_one_line_by_name() {
         assert_eq!(sums_hash(SUMS, DLL).as_deref(), Some(PIN));
         assert_eq!(
-            sums_hash(SUMS, "Resonance-Stream-v0.6.5-ingame.dll.sig").as_deref(),
+            sums_hash(SUMS, "srchat-v0.6.5-ingame.dll.sig").as_deref(),
             Some("3333333333333333333333333333333333333333333333333333333333333333")
         );
         assert_eq!(sums_hash(SUMS, "other.dll"), None);
