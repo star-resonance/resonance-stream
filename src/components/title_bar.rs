@@ -51,7 +51,7 @@ pub fn TitleBar() -> impl IntoView {
         <div class=move || format!("relative z-[60] flex items-center h-8 pl-3 backdrop-blur-md border-b border-base-content/5 select-none transition-colors {}", title_bar_bg(store.config.overlay_opacity.get())) data-tauri-drag-region>
             // --- LEFT: app name, version, start-up status ---
             <div class="flex items-baseline gap-2 min-w-0 flex-1 pointer-events-none">
-                <span class="text-[11px] font-bold text-base-content/80 truncate">"Resonance Stream"</span>
+                <span class="text-[11px] font-bold text-base-content/80 truncate">"스레챗"</span>
                 <span class="text-[10px] text-base-content/40">{concat!("v", env!("CARGO_PKG_VERSION"))}</span>
                 <span class="text-[10px] text-base-content/50 truncate hidden min-[520px]:inline">
                     "· " {move || store.setup.status_text.get()}

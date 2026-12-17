@@ -31,7 +31,7 @@ pub fn SetupWizard(
                     {move || match signals.setup.wizard_step.get() {
                         0 => view! {
                             <div class="space-y-4 animate-in fade-in slide-in-from-bottom-4 text-left">
-                                <h1 class="text-3xl font-black tracking-tighter text-success text-center">"RESONANCE STREAM"</h1>
+                                <h1 class="text-3xl font-black tracking-tighter text-success text-center">"스레챗"</h1>
                                 <p class="text-sm opacity-70 text-center">"블루 프로토콜의 게임 채팅을 실시간으로 분석하고 번역합니다."</p>
 
                                 // FIREWALL WARNING BOX

@@ -37,7 +37,7 @@ pub fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
     });
 
     let _tray = TrayIconBuilder::new()
-        .tooltip("Resonance Stream")
+        .tooltip("스레챗")
         .icon(app.default_window_icon().unwrap().clone()) // Uses icon from tauri.conf.json
         .menu(&menu)
         .on_menu_event(|app, event| {

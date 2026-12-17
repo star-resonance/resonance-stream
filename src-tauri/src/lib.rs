@@ -138,7 +138,7 @@ pub fn run() {
                 &handle,
                 SystemLogLevel::Info,
                 "Backend",
-                "Initializing Resonance Stream...",
+                "Initializing srchat...",
             );
 
             let is_admin = is_elevated::is_elevated();
