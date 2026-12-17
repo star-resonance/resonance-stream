@@ -40,6 +40,11 @@ pub fn migrate_legacy(app: &AppHandle) {
         match migrate_dir(&new) {
             Migration::NothingToMove => {}
             Migration::Moved => log::info!("Moved the old data folder to {}", new.display()),
+            Migration::MovedExcept(left) => log::warn!(
+                "Moved the old data folder to {}; these stayed behind (in use?): {}",
+                new.display(),
+                left.join(", ")
+            ),
             Migration::BothExist => log::warn!(
                 "Old and new data folders both hold files; the old one is left in place ({})",
                 new.display()

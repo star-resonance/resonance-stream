@@ -57,15 +57,45 @@ pub fn migrate_dir(new: &Path) -> Migration {
     }
     match std::fs::rename(&old, new) {
         Ok(()) => Migration::Moved,
-        Err(e) => Migration::Failed(e.to_string()),
+        // Usually a file in it is open (the in-game DLL, with the game running): move what can move.
+        Err(e) => match move_entries(&old, new) {
+            Migration::Failed(why) => Migration::Failed(format!("{e}; {why}")),
+            other => other,
+        },
     }
 }
 
 /// Moves every entry of `old` into `new` one by one, for when the folder itself cannot be
 /// renamed. An entry that cannot move, or whose name is already in `new`, stays in `old`.
 pub fn move_entries(old: &Path, new: &Path) -> Migration {
-    let _ = (old, new);
-    Migration::Moved
+    if let Err(e) = std::fs::create_dir_all(new) {
+        return Migration::Failed(e.to_string());
+    }
+    let entries = match std::fs::read_dir(old) {
+        Ok(entries) => entries,
+        Err(e) => return Migration::Failed(e.to_string()),
+    };
+    let mut moved = 0;
+    let mut left = Vec::new();
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let target = new.join(&name);
+        if !target.exists() && std::fs::rename(entry.path(), &target).is_ok() {
+            moved += 1;
+        } else {
+            left.push(name.to_string_lossy().into_owned());
+        }
+    }
+    if left.is_empty() {
+        // Only an empty folder is left; if it will not go, it does no harm.
+        let _ = std::fs::remove_dir(old);
+        Migration::Moved
+    } else if moved == 0 {
+        Migration::Failed(format!("nothing could be moved: {}", left.join(", ")))
+    } else {
+        left.sort();
+        Migration::MovedExcept(left)
+    }
 }
 
 #[cfg(test)]

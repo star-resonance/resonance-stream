@@ -53,14 +53,23 @@ pub fn run() {
         )
         .build();
 
+    // Moves the folders of the old bundle identifier. A plugin, not `setup`: Tauri creates the
+    // windows from the config before `setup` runs, and the window-state plugin reads its file as
+    // each one is created, so the move has to come first (plugins are initialised in this order).
+    let legacy_dirs = tauri::plugin::Builder::<tauri::Wry>::new("legacy-dirs")
+        .setup(|app, _api| {
+            app_dirs::migrate_legacy(app);
+            Ok(())
+        })
+        .build();
+
     let mut builder = tauri::Builder::default()
+        .plugin(legacy_dirs)
         // Before the windows exist: `set_click_through` reads it.
         .manage(click_through::ClickThroughState::default())
         .on_window_event(window::on_window_event)
         .setup(|app| {
             let handle = app.handle().clone();
-            // Before anything reads or creates a file in the app's folders.
-            app_dirs::migrate_legacy(&handle);
             if let Ok(data_dir) = app_dirs::data(&handle) {
                 panic_hook::set_log_dir(&data_dir);
             }
