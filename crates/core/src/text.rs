@@ -32,8 +32,7 @@ const JP_BRACKETS: [&str; 14] = [
     "【", "】", "「", "」", "『", "』", "（", "）", "〈", "〉", "《", "》", "［", "］",
 ];
 /// What stickers and inline emotes are displayed as (see [`normalize_emotes`]).
-pub const STICKER_TOKEN: &str = "[스티커]";
-pub const EMOTE_TOKEN: &str = "[이모지]";
+pub use resonance_types::emote::{EMOTE_TOKEN, STICKER_TOKEN};
 
 fn number_unit_ko(unit: &str) -> &'static str {
     match unit {
