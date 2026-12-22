@@ -6,6 +6,7 @@ use crate::ui_types::RubySpan;
 use leptos::prelude::*;
 use leptos::reactive::spawn_local;
 use leptos::{view, IntoView};
+use resonance_types::emote::without_ids;
 use resonance_types::ipc::AnnotateFurigana;
 use std::cell::RefCell;
 use std::time::Duration;
@@ -99,6 +100,8 @@ fn render_ruby(spans: &[RubySpan], keywords: &[String]) -> AnyView {
 
 // CLEANED UP: No more messy text-shadows needed!
 pub(super) fn render_emphasized(text: &str, keywords: &[String]) -> impl IntoView {
+    // The emote IDs are for the pictures, not for reading.
+    let text = &*without_ids(text);
     if keywords.is_empty() || text.is_empty() {
         return view! { <span>{text.to_string()}</span> }.into_any();
     }

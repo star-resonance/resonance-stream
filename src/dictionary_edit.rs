@@ -120,6 +120,17 @@ mod tests {
     }
 
     #[test]
+    fn a_selection_of_an_emote_token_is_found_in_the_id_less_original() {
+        // The row shows `[이모지]`; the dialog gets the original without its IDs, so the
+        // selection made on screen is still found in it.
+        let original = resonance_types::emote::without_ids("hi[이모지:12]");
+        assert_eq!(
+            draft("[이모지]", &original, None),
+            ("[이모지]".to_string(), String::new())
+        );
+    }
+
+    #[test]
     fn a_term_is_added_to_an_existing_category() {
         let json = r#"{"chat": {"よろしく": "잘 부탁해"}}"#;
         let saved = add_entry(json, "chat", " ありがとう ", " 고마워 ").unwrap();

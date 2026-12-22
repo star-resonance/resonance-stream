@@ -1,4 +1,4 @@
-use crate::chat_view::{is_muted, Tab};
+use crate::chat_view::{alert_hit, is_muted, Tab};
 use crate::service_state::SeqGate;
 use crate::store::AppSignals;
 use crate::tauri_bridge::{call, listen};
@@ -9,6 +9,7 @@ use crate::ui_types::{
 use crate::view_signals::ChatSignals;
 use leptos::logging::log;
 use leptos::prelude::*;
+use resonance_types::emote::without_ids;
 use resonance_types::ipc::{event, ClearChatHistory, GetGuildRelayState, GetServiceStates};
 use resonance_types::GuildRelayStatePayload;
 use wasm_bindgen::prelude::*;
@@ -132,9 +133,9 @@ fn create_packet_handler(signals: AppSignals) -> Closure<dyn FnMut(JsValue)> {
             && signals
                 .config
                 .alert_keywords
-                .with_untracked(|kws| kws.iter().any(|kw| packet.message.contains(kw.as_str())));
+                .with_untracked(|kws| alert_hit(&packet.message, kws));
         let channel = packet.channel;
-        let message_for_log = alert.then(|| packet.message.clone());
+        let message_for_log = alert.then(|| without_ids(&packet.message).into_owned());
 
         let pid = packet.pid;
         signals.config.custom_tab_filters.with_untracked(|filters| {
