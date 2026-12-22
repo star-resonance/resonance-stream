@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
 mod app_config;
+pub mod emote;
 mod send_chat;
 pub use send_chat::{prepare_text, SendChatChannel, SendTextError, MAX_TEXT_UTF16};
 pub mod ingame_pipe;

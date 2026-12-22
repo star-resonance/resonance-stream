@@ -20,7 +20,7 @@ export function parseSample(text) {
 
 /** The text the backend sends for a replayed line: emotes become placeholders (crates/core/src/capture). */
 export function expectedText(text) {
-  return text.replace(/<sprite=\d+>/g, "[이모지]").replace(/emojiPic=\d+/g, "[스티커]");
+  return text.replace(/<sprite=(\d+)>/g, "[이모지:$1]").replace(/emojiPic=(\d+)/g, "[스티커:$1]");
 }
 
 const events = (recording, name) =>

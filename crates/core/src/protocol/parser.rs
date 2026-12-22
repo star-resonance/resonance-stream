@@ -283,6 +283,9 @@ fn parse_sender_info(data: &[u8]) -> SenderInfo {
 }
 
 fn parse_message_block(data: &[u8], payload: &mut ChatPayload) {
+    // A sticker: field 5 `{1: id}`. With a usable ID the text becomes `emojiPic=<id>`, whatever
+    // else the block says; without one the field stays an unknown field and the text is kept.
+    let mut sticker = None;
     for field in Fields::new(data) {
         match (field.tag, field.value) {
             // Normal Chat Text
@@ -296,6 +299,14 @@ fn parse_message_block(data: &[u8], payload: &mut ChatPayload) {
                 let rich_text = parse_rich_content(rich, &mut payload.unknown_fields);
                 payload.message.push_str(&rich_text);
             }
+            (42, Value::Bytes(body)) => match sticker_id(body) {
+                Some(id) => sticker = Some(id),
+                None => {
+                    payload
+                        .unknown_fields
+                        .insert(format!("msg_{}", field.tag), field.raw.to_vec());
+                }
+            },
             _ => {
                 payload
                     .unknown_fields
@@ -303,6 +314,17 @@ fn parse_message_block(data: &[u8], payload: &mut ChatPayload) {
             }
         }
     }
+    if let Some(id) = sticker {
+        payload.message = format!("emojiPic={id}");
+    }
+}
+
+/// A sticker's ID: field 1 of the body, a varint from 1 to `u32::MAX`.
+fn sticker_id(body: &[u8]) -> Option<u32> {
+    Fields::new(body).find_map(|field| match (field.tag, field.value) {
+        (8, Value::Varint(id)) => u32::try_from(id).ok().filter(|&id| id != 0),
+        _ => None,
+    })
 }
 
 #[cfg(test)]
@@ -571,6 +593,40 @@ mod tests {
         assert_eq!(payload.message, "Hello [아이템 링크]!");
         // Ensure no garbage fell into unknown_fields because of bad pointer math
         assert!(payload.unknown_fields.is_empty());
+    }
+
+    /// A message block `{ 1: 3, [text], 5: { 1: id } , [text] }`.
+    fn sticker_block(before: &str, after: &str, field5: &[u8]) -> Vec<u8> {
+        let mut block = vec![8, 3];
+        if !before.is_empty() {
+            block.extend(field_bytes(26, before.as_bytes()));
+        }
+        block.extend(field_bytes(42, field5));
+        if !after.is_empty() {
+            block.extend(field_bytes(26, after.as_bytes()));
+        }
+        block
+    }
+
+    #[test]
+    fn a_sticker_id_becomes_the_text_whatever_the_field_order() {
+        let id = [vec![8], varint_bytes(3001)].concat();
+        for (before, after) in [("", ""), ("xxxx", ""), ("", "xxxx")] {
+            let mut payload = ChatPayload::default();
+            parse_message_block(&sticker_block(before, after, &id), &mut payload);
+            assert_eq!(payload.message, "emojiPic=3001", "{before}/{after}");
+            assert!(!payload.unknown_fields.contains_key("msg_42"));
+        }
+    }
+
+    #[test]
+    fn a_sticker_field_without_a_usable_id_keeps_the_text_and_the_field() {
+        for field5 in [vec![16, 1], vec![8, 0]] {
+            let mut payload = ChatPayload::default();
+            parse_message_block(&sticker_block("xxxx", "", &field5), &mut payload);
+            assert_eq!(payload.message, "xxxx");
+            assert!(payload.unknown_fields.contains_key("msg_42"));
+        }
     }
 
     #[test]
@@ -903,6 +959,6 @@ mod tests {
         assert_eq!((hash, chats), (PINNED_HASH, PINNED_CHATS));
     }
 
-    const PINNED_HASH: u64 = 12_255_116_944_102_839_806; // W6: chunk payload before its type keeps its text; one channel-code table
-    const PINNED_CHATS: usize = 28_337;
+    const PINNED_HASH: u64 = 13_176_807_060_477_942_504; // W6: chunk payload before its type keeps its text; one channel-code table; EMO-1: a sticker's ID is its text, so a sticker without text is a chat
+    const PINNED_CHATS: usize = 28_338;
 }

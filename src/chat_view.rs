@@ -2,6 +2,7 @@
 //! the host (`cargo test -p resonance-stream-ui`) without a browser.
 
 use crate::ui_types::{default_tab_limit, Channel, ChatMessage};
+use resonance_types::emote::without_ids;
 use std::collections::{HashMap, VecDeque};
 
 pub use crate::ui_types::{ALL_TAB, CUSTOM_TAB, SYSTEM_TAB};
@@ -450,6 +451,13 @@ impl<T: Clone> ChatStore<T> {
     }
 }
 
+/// Does a message hit one of the alert keywords? The emote IDs are not on screen, so a keyword
+/// never matches one.
+pub fn alert_hit(message: &str, keywords: &[String]) -> bool {
+    let shown = without_ids(message);
+    keywords.iter().any(|kw| shown.contains(kw.as_str()))
+}
+
 /// The chat list's filter: tab, minimum sender level (world chat only) and
 /// search text (nickname or message, case-insensitive).
 pub struct ChatFilter<'a> {
@@ -478,7 +486,9 @@ impl<'a> ChatFilter<'a> {
         }
         self.search_lower.is_empty()
             || m.nickname.to_lowercase().contains(&self.search_lower)
-            || m.message.to_lowercase().contains(&self.search_lower)
+            || without_ids(&m.message)
+                .to_lowercase()
+                .contains(&self.search_lower)
     }
 }
 
@@ -897,6 +907,21 @@ mod tests {
         assert!(f.matches(&msg(Channel::World, 1, "bobby", "x")));
         assert!(f.matches(&msg(Channel::World, 1, "x", "hello BOB")));
         assert!(!f.matches(&msg(Channel::World, 1, "alice", "hello")));
+    }
+
+    #[test]
+    fn search_never_matches_a_hidden_emote_id() {
+        let m = msg(Channel::World, 1, "a", "hi[이모지:12]");
+        assert!(!ChatFilter::new(Tab::All, &[], 0, "12").matches(&m));
+        assert!(ChatFilter::new(Tab::All, &[], 0, "이모지").matches(&m));
+    }
+
+    #[test]
+    fn an_alert_keyword_never_fires_on_a_hidden_emote_id() {
+        let kws = vec!["12".to_string()];
+        assert!(!alert_hit("hi[이모지:12]", &kws));
+        assert!(alert_hit("12 o'clock[이모지:3]", &kws));
+        assert!(!alert_hit("hi", &[]));
     }
 
     #[test]

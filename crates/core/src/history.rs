@@ -1,6 +1,7 @@
 //! Backend chat history: the newest messages of each channel, keyed by pid.
 
 use chrono::{Days, NaiveDate};
+use resonance_types::emote::without_ids;
 use resonance_types::{default_channel_limit, Channel, ChatMessage};
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::{Path, PathBuf};
@@ -352,17 +353,63 @@ pub fn export_text(now: &str, messages: &[ChatMessage], time: impl Fn(u64) -> St
             &time(m.timestamp),
             m.channel.as_str(),
             &m.nickname,
-            &m.message,
-            m.translated.as_deref(),
+            &without_ids(&m.message),
+            m.translated.as_deref().map(without_ids).as_deref(),
         ));
         text.push('\n');
     }
     text
 }
 
+/// The training-pair line of a chat: its original and translation without emote IDs.
+pub fn dataset_entry(chat: &ChatMessage, now_ms: u64) -> serde_json::Value {
+    serde_json::json!({
+        "pid": chat.pid,
+        "original": without_ids(&chat.message),
+        "translated": chat.translated.as_deref().map(without_ids), // Some("text") or null
+        "timestamp": now_ms
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_dataset_entry_has_no_emote_ids_and_keeps_its_four_keys() {
+        let chat = ChatMessage {
+            pid: 5,
+            message: "やった[이모지:12]".to_string(),
+            translated: Some("좋아[이모지:12]".to_string()),
+            ..ChatMessage::default()
+        };
+        let entry = dataset_entry(&chat, 99);
+        assert_eq!(
+            entry,
+            serde_json::json!({
+                "pid": 5,
+                "original": "やった[이모지]",
+                "translated": "좋아[이모지]",
+                "timestamp": 99
+            })
+        );
+        let plain = dataset_entry(&ChatMessage::default(), 1);
+        assert!(plain["translated"].is_null());
+    }
+
+    #[test]
+    fn an_export_writes_stickers_without_their_ids() {
+        let chat = ChatMessage {
+            nickname: "k".to_string(),
+            message: "[스티커:3001]".to_string(),
+            translated: Some("[이모지:7]".to_string()),
+            ..ChatMessage::default()
+        };
+        let text = export_text("now", &[chat], |_| "t".to_string());
+        assert!(text.contains("[스티커]"), "{text}");
+        assert!(text.contains("[이모지]"), "{text}");
+        assert!(!text.contains("3001") && !text.contains(":7"), "{text}");
+    }
 
     #[test]
     fn a_chat_export_keeps_its_header_and_line_format() {

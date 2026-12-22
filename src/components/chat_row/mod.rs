@@ -19,6 +19,7 @@ use crate::utils::{format_time, is_japanese};
 use crate::view_signals::{MenuKind, RowMenu};
 use leptos::prelude::*;
 use leptos::{component, view, IntoView};
+use resonance_types::emote::without_ids;
 
 #[component]
 pub fn ChatRow(sig: ArcRwSignal<ChatMessage>) -> impl IntoView {
@@ -134,7 +135,8 @@ pub fn ChatRow(sig: ArcRwSignal<ChatMessage>) -> impl IntoView {
         if mode() != TranslationView::Study || ruby.with_untracked(Option::is_some) {
             return;
         }
-        let (text, blocked) = sig.with_untracked(|m| (m.message.clone(), m.is_blocked));
+        let (text, blocked) =
+            sig.with_untracked(|m| (without_ids(&m.message).into_owned(), m.is_blocked));
         if blocked || !is_japanese(&text) {
             return;
         }

@@ -163,12 +163,7 @@ pub fn start_data_factory_worker(app: AppHandle) -> Sender<DataFactoryJob> {
         let mut failing = false; // one report per streak of failures
         while let Ok(job) = rx.recv() {
             let chat = job.chat.clone();
-            let entry = serde_json::json!({
-                "pid": chat.pid,
-                "original": chat.message,
-                "translated": chat.translated, // Some("text") or null
-                "timestamp": now_ms()
-            });
+            let entry = resonance_core::history::dataset_entry(&chat, now_ms());
             let dataset_result = if job.target.writes_dataset() {
                 datasets.write(chat.channel, &entry.to_string())
             } else {

@@ -216,7 +216,7 @@ fn stickers_and_emotes_are_shown_as_tokens() {
     ];
     assert_eq!(
         Capture::new().texts(&one_per_segment(&frames)),
-        ["[스티커]", "やった[이모지]"]
+        ["[스티커:12]", "やった[이모지:3]"]
     );
 }
 

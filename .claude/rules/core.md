@@ -27,6 +27,7 @@ crates/frame/          resonance-frame — SendChitChatMsg frame builder, no_std
 crates/llama/          resonance-llama — llama-server HTTP client (/completion, /health), any OS
 crates/ingame/         resonance-ingame — the in-game DLL (cdylib, Windows; rules: .claude/rules/ingame.md)
 crates/types/          resonance-types — DTOs shared across the Tauri boundary (serde, serde_json)
+  src/emote.rs          emoji and sticker tokens (`[이모지:12]`, `[스티커:3001]`): parse_id, token, find_tokens, without_ids; readers that must not show or send the ID call without_ids
   src/send_chat.rs      SendChatChannel, prepare_text, SendTextError: what the composer may send (ui and app share it)
   src/ingame_pipe.rs    the app-DLL pipe: names, ErrorCode, Request, LineBuffer
 ```

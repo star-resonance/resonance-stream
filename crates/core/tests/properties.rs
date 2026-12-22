@@ -189,6 +189,13 @@ proptest! {
         let _ = completion_request(&text);
     }
 
+    #[test]
+    fn without_ids_never_panics_and_is_idempotent(text in "[\\[\\]:0-9이모지스티커a]{0,60}") {
+        let once = resonance_types::emote::without_ids(&text).into_owned();
+        let twice = resonance_types::emote::without_ids(&once).into_owned();
+        prop_assert_eq!(once, twice);
+    }
+
     /// What was shielded comes back: a model that returns the masked text untouched
     /// leaves no placeholder behind.
     #[test]

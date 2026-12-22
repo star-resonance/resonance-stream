@@ -580,7 +580,7 @@ mod tests {
                 chat_segment(2, "emojiPic=9"),
             ],
         );
-        assert_eq!(texts(&got), ["hi[이모지]", "[스티커]"]);
+        assert_eq!(texts(&got), ["hi[이모지:3]", "[스티커:9]"]);
     }
 
     #[test]
@@ -865,8 +865,28 @@ mod tests {
         let mut chat = chat_from(7, 1000, 1, "hi<sprite=3>");
         chat.unknown_fields.insert("9".to_string(), vec![1, 2]);
         let got = emitted_chat(pipeline.feed_chat(chat, |_| false, || 1));
-        assert_eq!(got.message, "hi[이모지]");
+        assert_eq!(got.message, "hi[이모지:3]");
         assert!(got.unknown_fields.is_empty());
+    }
+
+    #[test]
+    fn two_stickers_in_one_second_are_two_messages_but_one_sticker_from_two_clients_is_one() {
+        let mut pipeline = ChatPipeline::new();
+        let mut pid = 0;
+        let mut feed = |pipeline: &mut ChatPipeline, seq, text: &str| {
+            pipeline.feed_chat(
+                chat_from(7, 1000, seq, text),
+                |_| false,
+                || {
+                    pid += 1;
+                    pid
+                },
+            )
+        };
+        assert!(feed(&mut pipeline, 1, "emojiPic=3001").is_some());
+        assert!(feed(&mut pipeline, 2, "emojiPic=3002").is_some());
+        // The same sticker from a second game client: its own sequence id.
+        assert!(feed(&mut pipeline, 3, "emojiPic=3001").is_none());
     }
 
     #[test]

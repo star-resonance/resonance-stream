@@ -23,7 +23,7 @@ const emit = (name, payload) =>
   client.publishAsync(`rs/app/event/${name}`, JSON.stringify({ seq: seq++, t_ms: Date.now(), name, payload }), { qos: 1 });
 const system = (message, level = "info") => emit("system-event", { pid: seq, level, source: "Replay", message });
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const emote = (t) => t.replace(/<sprite=\d+>/g, "[이모지]").replace(/emojiPic=\d+/g, "[스티커]");
+const emote = (t) => t.replace(/<sprite=(\d+)>/g, "[이모지:$1]").replace(/emojiPic=(\d+)/g, "[스티커:$1]");
 
 async function replay(path) {
   const entries = readFileSync(path, "utf8").split(/\r?\n/).filter((l) => l.trim() && !l.startsWith("#")).map((l) => JSON.parse(l));

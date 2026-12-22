@@ -57,7 +57,7 @@ Guild P00000000001 uid 2097153 lv 60 seq 616606 t 1790956790 ああああああ�
 World P00000002 uid 16391 lv 60 seq 1209391 t 1790956795 あああああああああああ あああああああ xxxあxxあxxxxxxxああx
 Guild P00000000001 uid 2097153 lv 60 seq 616607 t 1790956797 ああああああxあああああ
 Guild P00000000001 uid 2097153 lv 60 seq 616608 t 1790956801 xあああああああああ
-Guild P00000000001 uid 2097153 lv 60 seq 616609 t 1790956807 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+Guild P00000000001 uid 2097153 lv 60 seq 616609 t 1790956807 [스티커:11001]
 Guild P1 uid 2097154 lv 60 seq 616610 t 1790956818 x
 Guild P0000001 uid 16388 lv 60 seq 616611 t 1790956877 ああああ
 Guild P0000001 uid 16388 lv 60 seq 616612 t 1790956879 あああああああx
@@ -188,8 +188,8 @@ Guild P00000000001 uid 2097153 lv 60 seq 616696 t 1790958170 ああああああ�
 World P00000002 uid 16391 lv 60 seq 1209432 t 1790958174 あああああああああああxxあxx あああああああ xxxxxxxxああxx
 Guild P00000000001 uid 2097153 lv 60 seq 616697 t 1790958175 ああああああ xxxあああああ
 Guild P00000000001 uid 2097153 lv 60 seq 616698 t 1790958177 ああああああ
-Guild P00000000003 uid 16386 lv 60 seq 616699 t 1790958188 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
-Local P00000000006 uid 2097170 lv 60 seq 255 t 1790958191 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+Guild P00000000003 uid 16386 lv 60 seq 616699 t 1790958188 [스티커:8010]
+Local P00000000006 uid 2097170 lv 60 seq 255 t 1790958191 [스티커:11005]
 Guild P00000000001 uid 2097153 lv 60 seq 616700 t 1790958193 あああああああああああ
 Guild P00000000004 uid 16387 lv 60 seq 616701 t 1790958194 あああxx
 Guild P00000000001 uid 2097153 lv 60 seq 616702 t 1790958195 あああああ
@@ -257,7 +257,7 @@ Guild P00000000001 uid 2097153 lv 60 seq 616752 t 1790958826 ああああああ�
 Guild P0000001 uid 16388 lv 60 seq 616753 t 1790958842 ああ ああああああ ああああ あああ ああああx
 Guild P00000000001 uid 2097153 lv 60 seq 616754 t 1790958851 xあああああああ
 Guild P00000000001 uid 2097153 lv 60 seq 616755 t 1790958854 xxああああああ
-Local P00000000006 uid 2097170 lv 60 seq 256 t 1790958862 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+Local P00000000006 uid 2097170 lv 60 seq 256 t 1790958862 [스티커:11009]
 Guild P00000000004 uid 16387 lv 60 seq 616756 t 1790958903 あああああ ああ あああ ああ
 Guild P00000000001 uid 2097153 lv 60 seq 616757 t 1790958929 ああああああ 
 World P00000007 uid 2097165 lv 60 seq 1209444 t 1790958930 ああxxあああああああああああxああああxxxx
@@ -356,11 +356,11 @@ Guild P0000001 uid 16388 lv 60 seq 616842 t 1790959790 ああ あああああ
 Guild P0000001 uid 16388 lv 60 seq 616843 t 1790959796 あああああああ あああ ああああ
 Guild P0000001 uid 16388 lv 60 seq 616844 t 1790959812 ああ あああああああ
 Guild P0000001 uid 16388 lv 60 seq 616845 t 1790959819 あああ ああ あああ
-Guild P000001 uid 2097156 lv 60 seq 616846 t 1790959833 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+Guild P000001 uid 2097156 lv 60 seq 616846 t 1790959833 [스티커:11008]
 Guild P000001 uid 2097156 lv 60 seq 616847 t 1790959843 あ あああ
 World P00006 uid 2097175 lv 60 seq 1209452 t 1790959844 あxxxxxxあああああああああxあxxxxああxあああああxxxxああああああああああああああ
 Guild P00000000004 uid 16387 lv 60 seq 616848 t 1790959866 ああああ ああ あああああ ああああああ
-Guild P000001 uid 2097156 lv 60 seq 616849 t 1790959913 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+Guild P000001 uid 2097156 lv 60 seq 616849 t 1790959913 [스티커:3011]
 Guild P00000000004 uid 16387 lv 60 seq 616850 t 1790959929 あああああ あああ ああああ
 Guild P0000001 uid 16388 lv 60 seq 616851 t 1790959931 あ
 Guild P0000001 uid 16388 lv 60 seq 616852 t 1790959934 あああああああ

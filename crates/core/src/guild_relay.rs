@@ -9,6 +9,7 @@ use crate::capture::Origin;
 use crate::game_clients::Endpoint;
 use crate::protocol::own_player::OwnPlayer;
 use crate::test_env::is_local_http_url;
+use resonance_types::emote::without_ids;
 pub use resonance_types::RelayStatus;
 use resonance_types::{Channel, ChatMessage, GuildRelayConfig};
 use std::collections::{BTreeMap, VecDeque};
@@ -187,7 +188,11 @@ impl GuildRelay {
         self.queue.push_back(RelayLine {
             uid: chat.uid,
             nickname: relay_nickname(chat),
-            text: chat.message.chars().take(MAX_TEXT_CHARS).collect(),
+            // The broker matches duplicates by text, and older apps send the ID-less form.
+            text: without_ids(&chat.message)
+                .chars()
+                .take(MAX_TEXT_CHARS)
+                .collect(),
             timestamp: chat.timestamp,
         });
     }
@@ -786,6 +791,20 @@ mod tests {
             sent["nickname"].as_str().unwrap().chars().count(),
             MAX_NICKNAME_CHARS
         );
+    }
+
+    #[test]
+    fn emote_ids_stay_out_of_the_relayed_text_and_the_cut_counts_without_them() {
+        let mut relay = enrolled();
+        relay.on_line(&line(1, 10, "hi[이모지:12]"), Origin::Live);
+        let long = format!("{}[스티커:3001]", "가".repeat(MAX_TEXT_CHARS - 4));
+        relay.on_line(&line(1, 11, &long), Origin::Live);
+        let lines = body(&relay.poll(0).unwrap())["lines"].clone();
+        assert_eq!(lines[0]["text"], "hi[이모지]");
+        // 996 + the 5 characters of "[스티커]" would be cut at 1000 with the ID in; without it, only the last one goes.
+        let text = lines[1]["text"].as_str().unwrap();
+        assert_eq!(text.chars().count(), MAX_TEXT_CHARS);
+        assert!(text.ends_with("가[스티커"), "{text}");
     }
 
     fn sent_nickname(nickname: &str, romaji: Option<&str>) -> String {

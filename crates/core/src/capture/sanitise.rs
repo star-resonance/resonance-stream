@@ -862,6 +862,12 @@ fn shown(text: &str) -> usize {
 
 /// The sanitised capture must decode to the original's lines, line for line, under the new
 /// names, uids and filler, and the app must show as many of them. Returns that count.
+/// A sticker's text as the parser makes it: `emojiPic=` and a valid ID, nothing else.
+fn is_sticker_text(text: &str) -> bool {
+    text.strip_prefix("emojiPic=")
+        .is_some_and(|id| resonance_types::emote::parse_id(id).is_some())
+}
+
 fn check_decodes_the_same(
     original: &str,
     was: &[ChatMessage],
@@ -892,7 +898,12 @@ fn check_decodes_the_same(
             ("class", now.class_id == was.class_id),
             ("sequence", now.sequence_id == was.sequence_id),
             ("time", now.timestamp == was.timestamp),
-            ("text", now.message == fill_text(&was.message)),
+            (
+                "text",
+                // A sticker's text comes from its ID, which is not filler.
+                now.message == fill_text(&was.message)
+                    || (is_sticker_text(&was.message) && now.message == was.message),
+            ),
             (
                 "unknown fields",
                 now.unknown_fields.len() == was.unknown_fields.len()
@@ -1387,6 +1398,32 @@ mod tests {
             check_decodes_the_same(&original, &was, &fewer, &people),
             Err(SanitiseError::DecodesDifferently { .. })
         ));
+    }
+
+    /// One live line in one packet, as a capture text.
+    fn one_line_capture(chat: &ChatMessage) -> String {
+        let payload = live_chat_frame(chat);
+        let pkt = packet(SERVER, 5003, 51234, 10_000, &payload);
+        format!("{}\n", encode_line(1, &pkt))
+    }
+
+    #[test]
+    fn a_sticker_line_is_accepted_and_still_decodes_to_its_id() {
+        let original = one_line_capture(&alice(1, "emojiPic=3001"));
+        let was = decode_lines(&original);
+        assert_eq!(was[0].message, "emojiPic=3001");
+        let out = sanitise(&original).expect("a sticker line is not refused");
+        assert_eq!(decode_lines(&out.text)[0].message, "emojiPic=3001");
+    }
+
+    #[test]
+    fn a_typed_sticker_text_without_the_field_is_still_filled() {
+        // A player's `emojiPic=12` (no field 5) is text: filled like any other.
+        let original = one_line_capture(&alice(1, "emojiPic=12x"));
+        let out = sanitise(&original).unwrap();
+        let text = &decode_lines(&out.text)[0].message;
+        assert_ne!(text, "emojiPic=12x");
+        assert_eq!(text, &fill_text("emojiPic=12x"));
     }
 
     #[test]

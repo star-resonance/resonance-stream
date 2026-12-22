@@ -16,6 +16,7 @@ use leptos::portal::Portal;
 use leptos::prelude::*;
 use leptos::reactive::spawn_local;
 use leptos::{component, view, IntoView};
+use resonance_types::emote::without_ids;
 use resonance_types::ipc::BlockUser;
 
 /// Click on a sender's name: copy it, filter the chat to it, or block it.
@@ -93,7 +94,12 @@ pub(super) fn MessageMenu(
 
     // Star: save this message (translation as the note) to the favorites.
     let save_favorite = move || {
-        let (text, translated) = sig.with_untracked(|m| (m.message.clone(), m.translated.clone()));
+        let (text, translated) = sig.with_untracked(|m| {
+            (
+                without_ids(&m.message).into_owned(),
+                m.translated.as_deref().map(|t| without_ids(t).into_owned()),
+            )
+        });
         let mut added = false;
         signals
             .config
@@ -129,7 +135,7 @@ pub(super) fn MessageMenu(
                      on:click=move |ev| ev.stop_propagation()>
                     <button class=item
                         on:click=move |_| {
-                            sig.with_untracked(|m| copy_to_clipboard(&m.message));
+                            sig.with_untracked(|m| copy_to_clipboard(&without_ids(&m.message)));
                             finish("copy");
                         }>
                         {move || if done.get() == Some("copy") { "✓ 복사됨" } else { "📋 메시지 복사" }}
@@ -137,7 +143,7 @@ pub(super) fn MessageMenu(
                     <Show when=move || sig.with(|m| m.translated.is_some())>
                         <button class=item
                             on:click=move |_| {
-                                sig.with_untracked(|m| copy_to_clipboard(m.translated.as_deref().unwrap_or_default()));
+                                sig.with_untracked(|m| copy_to_clipboard(&without_ids(m.translated.as_deref().unwrap_or_default())));
                                 finish("copy-translation");
                             }>
                             {move || if done.get() == Some("copy-translation") { "✓ 복사됨" } else { "📋 번역 복사" }}
@@ -153,7 +159,11 @@ pub(super) fn MessageMenu(
                     <button class=item
                         on:click=move |_| {
                             let (key, value) = sig.with_untracked(|m| {
-                                draft(&selection.get_untracked(), &m.message, m.translated.as_deref())
+                                draft(
+                                    &selection.get_untracked(),
+                                    &without_ids(&m.message),
+                                    m.translated.as_deref().map(without_ids).as_deref(),
+                                )
                             });
                             signals.ui.set_dict_draft.set(Some(DictDraft { key, value }));
                             signals.ui.set_active_menu.set(None);
