@@ -892,7 +892,12 @@ fn check_decodes_the_same(
             ("class", now.class_id == was.class_id),
             ("sequence", now.sequence_id == was.sequence_id),
             ("time", now.timestamp == was.timestamp),
-            ("text", now.message == fill_text(&was.message)),
+            (
+                "text",
+                // A sticker's text comes from its ID, which is not filler.
+                now.message == fill_text(&was.message)
+                    || (was.message.starts_with("emojiPic=") && now.message == was.message),
+            ),
             (
                 "unknown fields",
                 now.unknown_fields.len() == was.unknown_fields.len()

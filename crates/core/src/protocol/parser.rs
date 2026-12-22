@@ -283,6 +283,9 @@ fn parse_sender_info(data: &[u8]) -> SenderInfo {
 }
 
 fn parse_message_block(data: &[u8], payload: &mut ChatPayload) {
+    // A sticker: field 5 `{1: id}`. With a usable ID the text becomes `emojiPic=<id>`, whatever
+    // else the block says; without one the field stays an unknown field and the text is kept.
+    let mut sticker = None;
     for field in Fields::new(data) {
         match (field.tag, field.value) {
             // Normal Chat Text
@@ -296,6 +299,14 @@ fn parse_message_block(data: &[u8], payload: &mut ChatPayload) {
                 let rich_text = parse_rich_content(rich, &mut payload.unknown_fields);
                 payload.message.push_str(&rich_text);
             }
+            (42, Value::Bytes(body)) => match sticker_id(body) {
+                Some(id) => sticker = Some(id),
+                None => {
+                    payload
+                        .unknown_fields
+                        .insert(format!("msg_{}", field.tag), field.raw.to_vec());
+                }
+            },
             _ => {
                 payload
                     .unknown_fields
@@ -303,6 +314,17 @@ fn parse_message_block(data: &[u8], payload: &mut ChatPayload) {
             }
         }
     }
+    if let Some(id) = sticker {
+        payload.message = format!("emojiPic={id}");
+    }
+}
+
+/// A sticker's ID: field 1 of the body, a varint from 1 to `u32::MAX`.
+fn sticker_id(body: &[u8]) -> Option<u32> {
+    Fields::new(body).find_map(|field| match (field.tag, field.value) {
+        (8, Value::Varint(id)) => u32::try_from(id).ok().filter(|&id| id != 0),
+        _ => None,
+    })
 }
 
 #[cfg(test)]

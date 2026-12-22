@@ -31,6 +31,7 @@ lazy_static! {
 const JP_BRACKETS: [&str; 14] = [
     "【", "】", "「", "」", "『", "』", "（", "）", "〈", "〉", "《", "》", "［", "］",
 ];
+use resonance_types::emote::{self, EmoteKind};
 /// What stickers and inline emotes are displayed as (see [`normalize_emotes`]).
 pub use resonance_types::emote::{EMOTE_TOKEN, STICKER_TOKEN};
 
@@ -288,9 +289,18 @@ pub fn preprocess_with_nicknames(
     // a bare `[0]`) as the shield's, so left alone it would be swapped for a real term.
     masker.mask_regex(&PLACEHOLDER_PATTERN, |caps| caps[0].to_string());
 
-    // 0. Emote tokens (display text, not Japanese)
-    for token in [STICKER_TOKEN, EMOTE_TOKEN] {
-        masker.mask_literal(token, token);
+    // 0. Emote tokens (display text, not Japanese): stickers first, then emoji, each distinct
+    // token (with its ID) behind one placeholder, in order of appearance.
+    let found = emote::find_tokens(input);
+    for kind in [EmoteKind::Sticker, EmoteKind::Emoji] {
+        let mut seen: Vec<&str> = Vec::new();
+        for f in found.iter().filter(|f| f.kind == kind) {
+            let token = &input[f.start..f.end];
+            if !seen.contains(&token) {
+                seen.push(token);
+                masker.mask_literal(token, token);
+            }
+        }
     }
 
     // 1. Mask Japanese Brackets
@@ -563,12 +573,12 @@ impl TranslationCache {
 
 pub use resonance_types::contains_japanese;
 
-/// Display form of stickers and inline emotes: a standalone sticker
-/// (`emojiPic=...`) becomes [`STICKER_TOKEN`], each `<sprite=...>` tag
-/// becomes [`EMOTE_TOKEN`]. A tag without its closing `>` is left as is.
+/// Display form of stickers and inline emotes: a standalone sticker (`emojiPic=<id>`) becomes
+/// `[스티커:<id>]`, each `<sprite=<id>>` tag becomes `[이모지:<id>]`. With no usable ID the token
+/// is the plain [`STICKER_TOKEN`] / [`EMOTE_TOKEN`]. A tag without its closing `>` is left as is.
 pub fn normalize_emotes(message: &str) -> String {
-    if message.starts_with("emojiPic=") {
-        return STICKER_TOKEN.to_string();
+    if let Some(id) = message.strip_prefix("emojiPic=") {
+        return emote::token(EmoteKind::Sticker, emote::parse_id(id));
     }
     if !message.contains("<sprite=") {
         return message.to_string();
@@ -577,10 +587,14 @@ pub fn normalize_emotes(message: &str) -> String {
     let mut current = message;
     while let Some(start) = current.find("<sprite=") {
         output.push_str(&current[..start]);
-        match current[start..].find('>') {
+        let tag = &current[start + "<sprite=".len()..];
+        match tag.find('>') {
             Some(end) => {
-                output.push_str(EMOTE_TOKEN);
-                current = &current[start + end + 1..];
+                output.push_str(&emote::token(
+                    EmoteKind::Emoji,
+                    emote::parse_id(&tag[..end]),
+                ));
+                current = &tag[end + 1..];
             }
             None => {
                 // Malformed tag: keep the rest verbatim.

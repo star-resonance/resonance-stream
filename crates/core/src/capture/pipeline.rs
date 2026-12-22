@@ -874,10 +874,14 @@ mod tests {
         let mut pipeline = ChatPipeline::new();
         let mut pid = 0;
         let mut feed = |pipeline: &mut ChatPipeline, seq, text: &str| {
-            pipeline.feed_chat(chat_from(7, 1000, seq, text), |_| false, || {
-                pid += 1;
-                pid
-            })
+            pipeline.feed_chat(
+                chat_from(7, 1000, seq, text),
+                |_| false,
+                || {
+                    pid += 1;
+                    pid
+                },
+            )
         };
         assert!(feed(&mut pipeline, 1, "emojiPic=3001").is_some());
         assert!(feed(&mut pipeline, 2, "emojiPic=3002").is_some());

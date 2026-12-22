@@ -48,7 +48,11 @@ fn chat_block(chat: &ChatMessage) -> Vec<u8> {
     varint_field(0x28, chat.level, &mut sender);
 
     let mut message = Vec::new();
-    match chat.message.strip_prefix("emojiPic=").and_then(|id| id.parse().ok()) {
+    match chat
+        .message
+        .strip_prefix("emojiPic=")
+        .and_then(|id| id.parse().ok())
+    {
         // A sticker as the game sends it: `{1: 3, 3: <30 bytes of text>, 5: {1: id}}`.
         Some(id) => {
             varint_field(0x08, 3, &mut message);
