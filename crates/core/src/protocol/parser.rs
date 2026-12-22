@@ -959,6 +959,6 @@ mod tests {
         assert_eq!((hash, chats), (PINNED_HASH, PINNED_CHATS));
     }
 
-    const PINNED_HASH: u64 = 12_255_116_944_102_839_806; // W6: chunk payload before its type keeps its text; one channel-code table
-    const PINNED_CHATS: usize = 28_337;
+    const PINNED_HASH: u64 = 13_176_807_060_477_942_504; // W6: chunk payload before its type keeps its text; one channel-code table; EMO-1: a sticker's ID is its text, so a sticker without text is a chat
+    const PINNED_CHATS: usize = 28_338;
 }
