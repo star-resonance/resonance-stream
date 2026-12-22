@@ -51,14 +51,14 @@ fn chat_block(chat: &ChatMessage) -> Vec<u8> {
     match chat
         .message
         .strip_prefix("emojiPic=")
-        .and_then(|id| id.parse().ok())
+        .and_then(resonance_types::emote::parse_id)
     {
         // A sticker as the game sends it: `{1: 3, 3: <30 bytes of text>, 5: {1: id}}`.
         Some(id) => {
             varint_field(0x08, 3, &mut message);
             bytes_field(0x1A, &[b'x'; 30], &mut message);
             let mut sticker = Vec::new();
-            varint_field(0x08, id, &mut sticker);
+            varint_field(0x08, u64::from(id), &mut sticker);
             bytes_field(0x2A, &sticker, &mut message);
         }
         None => bytes_field(0x1A, chat.message.as_bytes(), &mut message),

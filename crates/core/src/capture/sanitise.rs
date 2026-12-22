@@ -862,6 +862,12 @@ fn shown(text: &str) -> usize {
 
 /// The sanitised capture must decode to the original's lines, line for line, under the new
 /// names, uids and filler, and the app must show as many of them. Returns that count.
+/// A sticker's text as the parser makes it: `emojiPic=` and a valid ID, nothing else.
+fn is_sticker_text(text: &str) -> bool {
+    text.strip_prefix("emojiPic=")
+        .is_some_and(|id| resonance_types::emote::parse_id(id).is_some())
+}
+
 fn check_decodes_the_same(
     original: &str,
     was: &[ChatMessage],
@@ -896,7 +902,7 @@ fn check_decodes_the_same(
                 "text",
                 // A sticker's text comes from its ID, which is not filler.
                 now.message == fill_text(&was.message)
-                    || (was.message.starts_with("emojiPic=") && now.message == was.message),
+                    || (is_sticker_text(&was.message) && now.message == was.message),
             ),
             (
                 "unknown fields",
