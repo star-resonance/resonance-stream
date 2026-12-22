@@ -23,8 +23,8 @@ function recording(overrides = {}) {
   return [
     system(0, 1000, "Replaying 3 chat lines from x.jsonl"),
     chat(1, 3000, "WORLD", "ミナト", "こんにちは"),
-    chat(2, 4500, "PARTY", "ゆう", "回復お願いします！[이모지]"),
-    chat(3, 5100, "WORLD", "Kenji", "[스티커]"),
+    chat(2, 4500, "PARTY", "ゆう", "回復お願いします！[이모지:3]"),
+    chat(3, 5100, "WORLD", "Kenji", "[스티커:9]"),
     system(4, 5100, "Replay finished"),
   ].map((r, i) => overrides[i] ?? r);
 }
@@ -40,8 +40,8 @@ test("a sample file is JSON Lines; blank lines and # lines are skipped", () => {
 });
 
 test("the backend turns emotes into placeholders", () => {
-  assert.equal(expectedText("hi<sprite=3>"), "hi[이모지]");
-  assert.equal(expectedText("emojiPic=9"), "[스티커]");
+  assert.equal(expectedText("hi<sprite=3>"), "hi[이모지:3]");
+  assert.equal(expectedText("emojiPic=9"), "[스티커:9]");
   assert.equal(expectedText("plain"), "plain");
 });
 

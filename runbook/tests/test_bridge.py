@@ -33,7 +33,7 @@ def _recording(path: Path, messages: list[str], levels=None) -> None:
 def _expected_messages() -> list[str]:
     import re
     entries = [json.loads(l) for l in SAMPLE.read_text(encoding="utf-8").splitlines() if l.strip() and not l.startswith("#")]
-    return [re.sub(r"emojiPic=\d+", "[스티커]", re.sub(r"<sprite=\d+>", "[이모지]", e["text"])) for e in entries]
+    return [re.sub(r"emojiPic=(\d+)", r"[스티커:\1]", re.sub(r"<sprite=(\d+)>", r"[이모지:\1]", e["text"])) for e in entries]
 
 
 @needs_node
