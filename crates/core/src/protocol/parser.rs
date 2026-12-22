@@ -573,6 +573,40 @@ mod tests {
         assert!(payload.unknown_fields.is_empty());
     }
 
+    /// A message block `{ 1: 3, [text], 5: { 1: id } , [text] }`.
+    fn sticker_block(before: &str, after: &str, field5: &[u8]) -> Vec<u8> {
+        let mut block = vec![8, 3];
+        if !before.is_empty() {
+            block.extend(field_bytes(26, before.as_bytes()));
+        }
+        block.extend(field_bytes(42, field5));
+        if !after.is_empty() {
+            block.extend(field_bytes(26, after.as_bytes()));
+        }
+        block
+    }
+
+    #[test]
+    fn a_sticker_id_becomes_the_text_whatever_the_field_order() {
+        let id = [vec![8], varint_bytes(3001)].concat();
+        for (before, after) in [("", ""), ("xxxx", ""), ("", "xxxx")] {
+            let mut payload = ChatPayload::default();
+            parse_message_block(&sticker_block(before, after, &id), &mut payload);
+            assert_eq!(payload.message, "emojiPic=3001", "{before}/{after}");
+            assert!(!payload.unknown_fields.contains_key("msg_42"));
+        }
+    }
+
+    #[test]
+    fn a_sticker_field_without_a_usable_id_keeps_the_text_and_the_field() {
+        for field5 in [vec![16, 1], vec![8, 0]] {
+            let mut payload = ChatPayload::default();
+            parse_message_block(&sticker_block("xxxx", "", &field5), &mut payload);
+            assert_eq!(payload.message, "xxxx");
+            assert!(payload.unknown_fields.contains_key("msg_42"));
+        }
+    }
+
     #[test]
     fn test_parse_chat_payload_flattened() {
         // Construct the full ChatPayload byte array (what resides inside the outer Tag 18)

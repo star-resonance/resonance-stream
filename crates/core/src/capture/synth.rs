@@ -48,7 +48,17 @@ fn chat_block(chat: &ChatMessage) -> Vec<u8> {
     varint_field(0x28, chat.level, &mut sender);
 
     let mut message = Vec::new();
-    bytes_field(0x1A, chat.message.as_bytes(), &mut message);
+    match chat.message.strip_prefix("emojiPic=").and_then(|id| id.parse().ok()) {
+        // A sticker as the game sends it: `{1: 3, 3: <30 bytes of text>, 5: {1: id}}`.
+        Some(id) => {
+            varint_field(0x08, 3, &mut message);
+            bytes_field(0x1A, &[b'x'; 30], &mut message);
+            let mut sticker = Vec::new();
+            varint_field(0x08, id, &mut sticker);
+            bytes_field(0x2A, &sticker, &mut message);
+        }
+        None => bytes_field(0x1A, chat.message.as_bytes(), &mut message),
+    }
 
     let mut payload = Vec::new();
     varint_field(0x08, chat.sequence_id, &mut payload);

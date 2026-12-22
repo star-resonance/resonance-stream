@@ -884,15 +884,36 @@ mod tests {
 
     #[test]
     fn normalize_emotes_rewrites_stickers_and_sprites() {
-        assert_eq!(normalize_emotes("emojiPic=123_45"), "[스티커]");
+        assert_eq!(normalize_emotes("emojiPic=9"), "[스티커:9]");
+        for bare in ["emojiPic=123_45", "emojiPic=", "emojiPic=0"] {
+            assert_eq!(normalize_emotes(bare), "[스티커]", "{bare}");
+        }
         assert_eq!(
             normalize_emotes("やった<sprite=12>ね<sprite=\"a\">"),
-            "やった[이모지]ね[이모지]"
+            "やった[이모지:12]ね[이모지]"
         );
+        for bare in ["<sprite=0>", "<sprite=99999999999>"] {
+            assert_eq!(normalize_emotes(bare), "[이모지]", "{bare}");
+        }
         assert_eq!(normalize_emotes("broken <sprite=1"), "broken <sprite=1");
         assert_eq!(normalize_emotes("plain"), "plain");
         // Idempotent: normalized text stays as it is.
         assert_eq!(normalize_emotes("[스티커]"), "[스티커]");
+        assert_eq!(normalize_emotes("[이모지:12]"), "[이모지:12]");
+    }
+
+    #[test]
+    fn emote_tokens_with_ids_are_shielded_one_placeholder_each() {
+        let shield = preprocess_text(
+            "やった[이모지:12]草[스티커:3001][이모지:12]",
+            &HashMap::new().into(),
+            None,
+        );
+        assert_eq!(shield.masked_text, "やった[P1]草[P0][P1]");
+        assert_eq!(
+            postprocess_text("[P0]와[P1]", &shield),
+            "[스티커:3001]와[이모지:12]"
+        );
     }
 
     #[test]

@@ -1389,6 +1389,32 @@ mod tests {
         ));
     }
 
+    /// One live line in one packet, as a capture text.
+    fn one_line_capture(chat: &ChatMessage) -> String {
+        let payload = live_chat_frame(chat);
+        let pkt = packet(SERVER, 5003, 51234, 10_000, &payload);
+        format!("{}\n", encode_line(1, &pkt))
+    }
+
+    #[test]
+    fn a_sticker_line_is_accepted_and_still_decodes_to_its_id() {
+        let original = one_line_capture(&alice(1, "emojiPic=3001"));
+        let was = decode_lines(&original);
+        assert_eq!(was[0].message, "emojiPic=3001");
+        let out = sanitise(&original).expect("a sticker line is not refused");
+        assert_eq!(decode_lines(&out.text)[0].message, "emojiPic=3001");
+    }
+
+    #[test]
+    fn a_typed_sticker_text_without_the_field_is_still_filled() {
+        // A player's `emojiPic=12` (no field 5) is text: filled like any other.
+        let original = one_line_capture(&alice(1, "emojiPic=12x"));
+        let out = sanitise(&original).unwrap();
+        let text = &decode_lines(&out.text)[0].message;
+        assert_ne!(text, "emojiPic=12x");
+        assert_eq!(text, &fill_text("emojiPic=12x"));
+    }
+
     #[test]
     fn the_leak_check_refuses_what_is_left_of_the_original() {
         let original = capture();
