@@ -1,6 +1,7 @@
 //! Backend chat history: the newest messages of each channel, keyed by pid.
 
 use chrono::{Days, NaiveDate};
+use resonance_types::emote::without_ids;
 use resonance_types::{default_channel_limit, Channel, ChatMessage};
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::{Path, PathBuf};
@@ -352,8 +353,8 @@ pub fn export_text(now: &str, messages: &[ChatMessage], time: impl Fn(u64) -> St
             &time(m.timestamp),
             m.channel.as_str(),
             &m.nickname,
-            &m.message,
-            m.translated.as_deref(),
+            &without_ids(&m.message),
+            m.translated.as_deref().map(without_ids).as_deref(),
         ));
         text.push('\n');
     }
@@ -361,8 +362,13 @@ pub fn export_text(now: &str, messages: &[ChatMessage], time: impl Fn(u64) -> St
 }
 
 /// The training-pair line of a chat: its original and translation without emote IDs.
-pub fn dataset_entry(_chat: &ChatMessage, _now_ms: u64) -> serde_json::Value {
-    todo!()
+pub fn dataset_entry(chat: &ChatMessage, now_ms: u64) -> serde_json::Value {
+    serde_json::json!({
+        "pid": chat.pid,
+        "original": without_ids(&chat.message),
+        "translated": chat.translated.as_deref().map(without_ids), // Some("text") or null
+        "timestamp": now_ms
+    })
 }
 
 #[cfg(test)]

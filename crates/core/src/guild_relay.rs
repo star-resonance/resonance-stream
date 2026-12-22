@@ -9,6 +9,7 @@ use crate::capture::Origin;
 use crate::game_clients::Endpoint;
 use crate::protocol::own_player::OwnPlayer;
 use crate::test_env::is_local_http_url;
+use resonance_types::emote::without_ids;
 pub use resonance_types::RelayStatus;
 use resonance_types::{Channel, ChatMessage, GuildRelayConfig};
 use std::collections::{BTreeMap, VecDeque};
@@ -187,7 +188,11 @@ impl GuildRelay {
         self.queue.push_back(RelayLine {
             uid: chat.uid,
             nickname: relay_nickname(chat),
-            text: chat.message.chars().take(MAX_TEXT_CHARS).collect(),
+            // The broker matches duplicates by text, and older apps send the ID-less form.
+            text: without_ids(&chat.message)
+                .chars()
+                .take(MAX_TEXT_CHARS)
+                .collect(),
             timestamp: chat.timestamp,
         });
     }
