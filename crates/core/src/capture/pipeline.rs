@@ -230,6 +230,7 @@ impl ChatPipeline {
                     }
                     continue;
                 }
+                FrameKind::ConversationChanged => continue,
                 FrameKind::Return(ret) => {
                     if let Some(ms) = ret.server_time.and_then(|t| t.checked_mul(1000)) {
                         self.clock.observe(local, ms, now);
