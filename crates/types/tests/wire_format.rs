@@ -29,6 +29,8 @@ fn a_chat_message_is_camel_case() {
             class_id: 4,
             level: 60,
             sequence_id: 8,
+            target_uid: 0,
+            own_uid: 0,
             is_blocked: true,
             translated: Some("안녕하세요".into()),
             nickname_romaji: Some("Mika".into()),
@@ -70,6 +72,37 @@ fn a_chat_message_without_a_translation_has_nulls_and_no_unknown_fields() {
             "classId": 0,
             "level": 0,
             "sequenceId": 0,
+            "isBlocked": false,
+            "translated": null,
+            "nicknameRomaji": null
+        }),
+    );
+}
+
+#[test]
+fn a_friend_line_carries_both_ids_and_other_lines_leave_them_off() {
+    pinned(
+        ChatMessage {
+            pid: 2,
+            channel: Channel::Friend,
+            message: "hi".into(),
+            uid: 20,
+            target_uid: 10,
+            own_uid: 10,
+            ..Default::default()
+        },
+        json!({
+            "pid": 2,
+            "channel": "FRIEND",
+            "nickname": "",
+            "message": "hi",
+            "timestamp": 0,
+            "uid": 20,
+            "classId": 0,
+            "level": 0,
+            "sequenceId": 0,
+            "targetUid": 10,
+            "ownUid": 10,
             "isBlocked": false,
             "translated": null,
             "nicknameRomaji": null

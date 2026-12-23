@@ -143,6 +143,12 @@ pub struct ChatMessage {
     pub class_id: u64,
     pub level: u64,
     pub sequence_id: u64,
+    /// Friend lines only: the receiver's character ID. 0: not known (and on every other channel).
+    #[serde(skip_serializing_if = "is_zero")]
+    pub target_uid: u64,
+    /// Friend lines only: the character ID of the connection that saw the line. 0: not known.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub own_uid: u64,
     #[serde(default)]
     pub is_blocked: bool,
     // --- Translation Support ---
@@ -154,6 +160,21 @@ pub struct ChatMessage {
     /// backend runs with unknown-field capture on; omitted from the wire when empty.
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub unknown_fields: HashMap<String, Vec<u8>>,
+}
+
+impl ChatMessage {
+    /// The friend a Friend line is with: the sender, or the receiver when I am the sender.
+    /// `None` off the Friend channel, and when there is a target but my own ID is not known.
+    pub fn friend_uid(&self) -> Option<u64> {
+        if self.channel != Channel::Friend {
+            return None;
+        }
+        match (self.target_uid, self.own_uid) {
+            (0, _) => Some(self.uid),
+            (_, 0) => None,
+            (target, own) => Some(if self.uid == own { target } else { self.uid }),
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
@@ -1119,6 +1140,52 @@ mod tests {
             serde_json::from_str::<ChatMessage>(none).unwrap().channel,
             Channel::World
         );
+    }
+
+    fn friend_line(uid: u64, target_uid: u64, own_uid: u64) -> ChatMessage {
+        ChatMessage {
+            channel: Channel::Friend,
+            uid,
+            target_uid,
+            own_uid,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_friend_line_knows_which_friend_it_is_with() {
+        // Invented IDs. Mine is 10; the friend's is 20.
+        assert_eq!(friend_line(20, 10, 10).friend_uid(), Some(20)); // incoming
+        assert_eq!(friend_line(10, 20, 10).friend_uid(), Some(20)); // my own
+        assert_eq!(friend_line(20, 0, 0).friend_uid(), Some(20)); // no target: the sender
+        assert_eq!(friend_line(20, 0, 10).friend_uid(), Some(20));
+        // A target but my ID not known yet: cannot tell who is who.
+        assert_eq!(friend_line(20, 10, 0).friend_uid(), None);
+        // Not a friend line.
+        let guild = ChatMessage {
+            channel: Channel::Guild,
+            uid: 20,
+            target_uid: 10,
+            own_uid: 10,
+            ..Default::default()
+        };
+        assert_eq!(guild.friend_uid(), None);
+    }
+
+    #[test]
+    fn target_and_own_ids_are_left_off_the_wire_when_zero_and_old_lines_read_as_zero() {
+        let plain = serde_json::to_value(ChatMessage::default()).unwrap();
+        assert!(plain.get("targetUid").is_none() && plain.get("ownUid").is_none());
+        let json = serde_json::to_value(friend_line(20, 10, 10)).unwrap();
+        assert_eq!(
+            (json["targetUid"].as_u64(), json["ownUid"].as_u64()),
+            (Some(10), Some(10))
+        );
+        let back: ChatMessage = serde_json::from_value(json).unwrap();
+        assert_eq!(back, friend_line(20, 10, 10));
+        let old: ChatMessage =
+            serde_json::from_str(r#"{"pid":1,"channel":"FRIEND","uid":20,"message":"x"}"#).unwrap();
+        assert_eq!((old.target_uid, old.own_uid), (0, 0));
     }
 
     #[test]
