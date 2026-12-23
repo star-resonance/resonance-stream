@@ -40,6 +40,9 @@ pub trait Sink {
     /// A connection's own record (uid, guild) for the guild relay; `None`: the connection is
     /// gone. Does nothing by default.
     fn own_player(&mut self, _conn: Endpoint, _player: Option<OwnPlayer>) {}
+    /// What the capture learned about a character's conversations: the app keeps the book,
+    /// tells the windows and saves the file. Does nothing by default.
+    fn conversation(&mut self, _update: &crate::conversations::Update) {}
     /// A new line, as captured (the sender's in-game name, no translation), with where it came
     /// from, for the guild relay. Does nothing by default.
     fn relay_line(&mut self, _chat: &ChatMessage, _origin: Origin, _conn: Option<Endpoint>) {}
@@ -52,6 +55,15 @@ pub fn dispatch<S: Sink>(sink: &mut S, actions: Vec<PipelineAction>) {
     for action in actions {
         match action {
             PipelineAction::OwnPlayer(conn, player) => sink.own_player(conn, player),
+            PipelineAction::Conversation(update) => sink.conversation(&update),
+            PipelineAction::OwnUid(own) => {
+                let changed = sink.with_history(|history| {
+                    crate::history::adopt_own_uid(history.values_mut(), own)
+                });
+                for row in changed {
+                    sink.emit_update(&row);
+                }
+            }
             PipelineAction::UpdateBlockedMessage(chat) => {
                 let flagged = sink.with_history(|history| {
                     let row = history.get_mut(chat.pid)?;

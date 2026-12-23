@@ -44,6 +44,28 @@ pub struct Line<'a> {
     pub from_me: bool,
 }
 
+/// What the capture learned about one character's conversations.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Update {
+    pub own: u64,
+    pub input: Input,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Input {
+    List(Vec<Entry>),
+    Change(Change),
+    Read(ReadMark),
+    /// A live friend line, as numbers: `friend_name` is the sender's name when the friend sent it.
+    Line {
+        friend: u64,
+        number: u64,
+        time: u64,
+        friend_name: Option<String>,
+        from_me: bool,
+    },
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Book {
     characters: BTreeMap<u64, Character>,
@@ -199,6 +221,30 @@ impl Book {
                 stored.read_id = Some(stored.read_id.map_or(line.number, |r| r.max(line.number)));
             }
         })
+    }
+
+    /// Applies what the capture learned; whether the book changed.
+    pub fn apply(&mut self, update: &Update) -> bool {
+        let own = update.own;
+        match &update.input {
+            Input::List(entries) => self.apply_list(own, entries),
+            Input::Change(change) => self.apply_change(own, change),
+            Input::Read(mark) => self.apply_read(own, *mark),
+            Input::Line {
+                friend,
+                number,
+                time,
+                friend_name,
+                from_me,
+            } => self.apply_line(Line {
+                own,
+                friend: *friend,
+                number: *number,
+                time: *time,
+                friend_name: friend_name.as_deref(),
+                from_me: *from_me,
+            }),
+        }
     }
 
     /// One character's conversations in order; `is_blocked` flags the friends on the block list.

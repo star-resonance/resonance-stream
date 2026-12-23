@@ -1208,7 +1208,10 @@ mod tests {
             })
             .filter_map(|action| match action {
                 PipelineAction::EmitNewMessage(chat, _, _) => Some(chat),
-                PipelineAction::UpdateBlockedMessage(_) | PipelineAction::OwnPlayer(..) => None,
+                PipelineAction::UpdateBlockedMessage(_)
+                | PipelineAction::OwnPlayer(..)
+                | PipelineAction::Conversation(_)
+                | PipelineAction::OwnUid(_) => None,
             })
             .collect()
     }
