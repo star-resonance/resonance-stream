@@ -10,7 +10,7 @@ use crate::{inject_system_message, inject_system_message_throttled};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::thread;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::protocol::types::{AppState, SnifferState, SystemLogLevel};
@@ -196,10 +196,15 @@ pub fn start_sniffer_worker(app: AppHandle, activity: Arc<SnifferActivity>) -> S
         set_raw_capture(config.raw_capture);
         let mut raw_capture = RawCapture::default();
         let mut read_failures = 0u32;
+        let mut last_flush_check = Instant::now();
 
         loop {
-            // The conversations' file, when a change is waiting and 5 seconds have passed.
-            crate::io::friends::flush_if_due(&app_handle);
+            // The conversations' file, when a change is waiting and 5 seconds have passed: asked
+            // about once a second, not once per packet (the lock is the translator's too).
+            if last_flush_check.elapsed() >= Duration::from_secs(1) {
+                last_flush_check = Instant::now();
+                crate::io::friends::flush_if_due(&app_handle);
+            }
             if let Err(crossbeam_channel::TryRecvError::Disconnected) = rx_main.try_recv() {
                 inject_system_message(
                     &app_handle,

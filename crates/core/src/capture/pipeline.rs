@@ -447,7 +447,10 @@ impl ChatPipeline {
 
 /// A new friend line as numbers for the book: none while the friend is not known.
 fn conversation_line(chat: &ChatMessage) -> Option<Update> {
-    let friend = chat.friend_uid().filter(|_| chat.own_uid != 0)?;
+    // A line of mine without a receiver reads as a line with myself: no conversation.
+    let friend = chat
+        .friend_uid()
+        .filter(|friend| chat.own_uid != 0 && *friend != chat.own_uid)?;
     (chat.sequence_id != 0).then(|| Update {
         own: chat.own_uid,
         input: Input::Line {
@@ -1989,6 +1992,29 @@ mod tests {
         assert_eq!(unread(&book, 10, 20), Some(1)); // 6 - 5
         assert_eq!(unread(&book, 10, 21), Some(0)); // my own line
         assert_eq!(unread(&book, 10, 22), None); // removed
+    }
+
+    #[test]
+    fn my_own_line_without_a_receiver_is_no_conversation_with_myself() {
+        let mut pipeline = ChatPipeline::new();
+        let actions = feed_all(
+            &mut pipeline,
+            single_client(),
+            &[
+                own_record_frame(10, None),
+                // Sent by me (10), no receiver field: `friend_uid()` would say 10.
+                live_chat_frame(&ChatMessage {
+                    channel: Channel::Friend,
+                    uid: 10,
+                    nickname: "Me".into(),
+                    sequence_id: 3,
+                    timestamp: 9,
+                    message: SECRET_TEXT.into(),
+                    ..Default::default()
+                }),
+            ],
+        );
+        assert!(book_of(&actions).is_empty());
     }
 
     #[test]
