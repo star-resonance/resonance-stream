@@ -910,6 +910,32 @@ mod tests {
     }
 
     #[test]
+    fn an_old_config_naming_the_friend_tab_falls_back_like_an_unknown_label() {
+        let nav = vec!["전체".to_string(), "친구".to_string()];
+        assert_eq!(shown_tabs(&nav, false), [Tab::All]);
+        assert!(!hidden_tabs(&nav).iter().any(|t| t.label() == "친구"));
+        assert_eq!(Tab::from_label("친구"), Tab::Channel(Channel::World));
+    }
+
+    #[test]
+    fn a_friend_line_shows_in_all_not_in_world_and_in_custom_only_when_chosen() {
+        let friend = msg(Channel::Friend, 0, "a", "hi");
+        // The minimum level mutes world chat only: a friend line at level 0 stays.
+        assert!(ChatFilter::new(Tab::All, &[], 10, "").matches(&friend));
+        assert!(!ChatFilter::new(Tab::Channel(Channel::World), &[], 0, "").matches(&friend));
+        let chosen = vec!["FRIEND".to_string()];
+        let other = vec!["WORLD".to_string(), "GUILD".to_string()];
+        assert!(ChatFilter::new(Tab::Custom, &chosen, 0, "").matches(&friend));
+        assert!(!ChatFilter::new(Tab::Custom, &other, 0, "").matches(&friend));
+        let mut v = TabViews::default();
+        let l = HashMap::new();
+        v.add(1, Channel::Friend, &chosen, &l);
+        assert_eq!(v.pids(ALL_TAB).collect::<Vec<_>>(), [1]);
+        assert_eq!(v.pids(CUSTOM_TAB).collect::<Vec<_>>(), [1]);
+        assert_eq!(v.pids("WORLD").count(), 0);
+    }
+
+    #[test]
     fn search_is_case_insensitive_on_nickname_or_message() {
         let f = ChatFilter::new(Tab::All, &[], 0, "BoB");
         assert!(f.matches(&msg(Channel::World, 1, "bobby", "x")));
