@@ -2,7 +2,8 @@ use crate::protocol::decoder::{
     field_end, find_int_by_tag, find_string_by_tag, read_varint, Fields, Value,
 };
 use resonance_types::{Channel, ChatMessage};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::sync::Mutex;
 
 #[derive(Debug)]
 pub enum Port5003Event {
@@ -38,6 +39,28 @@ pub struct SenderInfo {
     pub status: u64,      // Tag 32 (Field 4): 1 (Online/Normal flag)
     pub level: u64,       // Tag 40 (Field 5): 60
     pub unknown_fields: HashMap<String, Vec<u8>>,
+}
+
+/// The channel for the number a root names; a number nobody knows is world, and is named in the
+/// log once per number (the number only: no name, no text).
+fn channel_of(code: u64) -> Channel {
+    static SEEN: Mutex<Option<HashSet<u64>>> = Mutex::new(None);
+    if Channel::known_code(code).is_none() {
+        let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+        if first_sighting(seen.get_or_insert_with(HashSet::new), code) {
+            log::warn!("{}", unknown_channel_text(code));
+        }
+    }
+    Channel::from_code(code)
+}
+
+/// `true` the first time `code` is seen in `seen`.
+fn first_sighting(seen: &mut HashSet<u64>, code: u64) -> bool {
+    seen.insert(code)
+}
+
+fn unknown_channel_text(code: u64) -> String {
+    format!("[5003] unknown chat channel number {code}; shown as world")
 }
 
 pub fn parsing_pipeline(data: &[u8]) -> Vec<Port5003Event> {
@@ -83,7 +106,7 @@ fn split_history(data: &[u8]) -> Option<SplitPayload<'_>> {
     };
     for field in Fields::new(&data[body_start..safe_end]) {
         match (field.number(), field.value) {
-            (3, Value::Varint(code)) => payload.channel = Channel::from_code(code),
+            (3, Value::Varint(code)) => payload.channel = channel_of(code),
             (5, Value::Bytes(block)) => payload.chat_blocks.push((2, block)),
             _ => {}
         }
@@ -120,7 +143,7 @@ pub(crate) fn stage1_split(data: &[u8]) -> Option<SplitPayload<'_>> {
             }
             Value::Varint(val) => {
                 if matches!(field.number(), 1 | 2) {
-                    payload.channel = Channel::from_code(val);
+                    payload.channel = channel_of(val);
                 }
             }
             Value::Other => {}
@@ -176,7 +199,10 @@ pub(crate) fn stage2_process(raw: SplitPayload<'_>) -> Vec<Port5003Event> {
                 if let Some(msg) = find_string_by_tag(block, 0x1A) {
                     chat.message = msg;
                     if let Some(chan_id) = find_int_by_tag(block, 0x10) {
-                        chat.channel = Channel::known_code(chan_id).unwrap_or(chat.channel);
+                        chat.channel = Channel::known_code(chan_id).unwrap_or_else(|| {
+                            channel_of(chan_id);
+                            chat.channel
+                        });
                     }
                 }
             }
@@ -422,6 +448,20 @@ mod tests {
             panic!("no chat");
         };
         chat
+    }
+
+    #[test]
+    fn an_unknown_channel_number_is_named_once_and_only_by_its_number() {
+        let mut seen = HashSet::new();
+        assert!(first_sighting(&mut seen, 6));
+        assert!(!first_sighting(&mut seen, 6));
+        assert!(first_sighting(&mut seen, 7));
+        assert_eq!(
+            unknown_channel_text(6),
+            "[5003] unknown chat channel number 6; shown as world"
+        );
+        // The line still shows as world.
+        assert_eq!(live(&live_root(6, 20, "hi", None)).channel, Channel::World);
     }
 
     #[test]
