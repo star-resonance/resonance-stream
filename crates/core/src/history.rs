@@ -130,6 +130,15 @@ pub fn load_recent(dir: &Path, limits: &ChannelLimits) -> Vec<ChatMessage> {
     load_recent_within(dir, limits, MAX_SCAN_LINES)
 }
 
+/// Has every channel that is written to disk reached its limit? (Friend chat is never written,
+/// so waiting for it would make the reload read every line of every log.)
+fn all_archived_full(counts: &HashMap<Channel, usize>, limits: &ChannelLimits) -> bool {
+    Channel::ALL
+        .into_iter()
+        .filter(|&c| is_archived(c, &[]))
+        .all(|c| counts.get(&c).copied().unwrap_or(0) >= limits.of(c))
+}
+
 /// Does `channel`'s chat go to disk (the daily chat log and the training pairs)? Never for
 /// friend chat, whatever the setting says; otherwise unless the user's ignore list names it.
 pub fn is_archived(channel: Channel, ignored: &[String]) -> bool {
@@ -188,11 +197,7 @@ pub fn load_recent_within(
     let mut newest_first: Vec<(usize, ChatMessage)> = Vec::new();
     let mut counts: HashMap<Channel, usize> = HashMap::new();
     let mut seen: HashMap<(u64, u64, u64), usize> = HashMap::new();
-    let all_full = |counts: &HashMap<Channel, usize>| {
-        Channel::ALL
-            .into_iter()
-            .all(|c| counts.get(&c).copied().unwrap_or(0) >= limits.of(c))
-    };
+    let all_full = |counts: &HashMap<Channel, usize>| all_archived_full(counts, limits);
     let mut scanned = 0usize;
     'files: for file in files.iter().rev() {
         if all_full(&counts) || scanned >= max_lines {
@@ -380,6 +385,20 @@ pub fn dataset_entry(chat: &ChatMessage, now_ms: u64) -> serde_json::Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_reload_stops_when_every_archived_channel_is_full_friend_chat_is_not_waited_for() {
+        let limits = ChannelLimits::new(&HashMap::new());
+        let mut counts: HashMap<Channel, usize> = HashMap::new();
+        assert!(!all_archived_full(&counts, &limits));
+        for channel in Channel::ALL {
+            counts.insert(channel, limits.of(channel));
+        }
+        counts.remove(&Channel::Friend);
+        assert!(all_archived_full(&counts, &limits));
+        counts.insert(Channel::Guild, 0);
+        assert!(!all_archived_full(&counts, &limits));
+    }
 
     #[test]
     fn friend_chat_is_never_archived_whatever_the_setting_says() {

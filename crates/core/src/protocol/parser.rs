@@ -198,7 +198,10 @@ pub(crate) fn stage2_process(raw: SplitPayload<'_>) -> Vec<Port5003Event> {
             4 => {
                 if let Some(msg) = find_string_by_tag(block, 0x1A) {
                     chat.message = msg;
-                    if let Some(chan_id) = find_int_by_tag(block, 0x10) {
+                    // On the friend channel this field is the receiver's ID, not a channel.
+                    let named =
+                        find_int_by_tag(block, 0x10).filter(|_| chat.channel != Channel::Friend);
+                    if let Some(chan_id) = named {
                         chat.channel = Channel::known_code(chan_id).unwrap_or_else(|| {
                             channel_of(chan_id);
                             chat.channel
@@ -462,6 +465,14 @@ mod tests {
         );
         // The line still shows as world.
         assert_eq!(live(&live_root(6, 20, "hi", None)).channel, Channel::World);
+    }
+
+    #[test]
+    fn a_root_level_friend_block_keeps_its_channel_and_logs_nothing_for_the_target() {
+        // { 1: 5 (friend), 4: { 3: text, 2: 9 } }: the 9 is a character ID here, not the beginner channel.
+        let block = [field_bytes(0x1A, b"hi"), vec![0x10, 9]].concat();
+        let root = field_bytes(0x0A, &[vec![0x08, 5], field_bytes(0x22, &block)].concat());
+        assert_eq!(live(&root).channel, Channel::Friend);
     }
 
     #[test]
@@ -1084,6 +1095,6 @@ mod tests {
         assert_eq!((hash, chats), (PINNED_HASH, PINNED_CHATS));
     }
 
-    const PINNED_HASH: u64 = 4_802_743_127_530_143_914; // W6: chunk payload before its type keeps its text; one channel-code table; EMO-1: a sticker's ID is its text, so a sticker without text is a chat; FRD-1: code 5 is the friend channel, its target is read (not an unknown field)
+    const PINNED_HASH: u64 = 16_191_717_202_682_435_602; // W6: chunk payload before its type keeps its text; one channel-code table; EMO-1: a sticker's ID is its text, so a sticker without text is a chat; FRD-1: code 5 is the friend channel, its target is read (not an unknown field) and a friend root's block-4 field 2 is no channel
     const PINNED_CHATS: usize = 28_338;
 }
