@@ -552,7 +552,7 @@ class App:
         bug = os.environ.get("FAKE_APP_PERSIST_BUG", "")
         logs = self.data_path("data", "chat_logs")
         ignored = [] if bug == "world-archived" else self.ignored
-        if logs is None or bug == "no-archive" or chat["channel"] in ignored:
+        if logs is None or bug == "no-archive" or chat["channel"] in ignored or chat["channel"] == "FRIEND":
             return
         logs.mkdir(parents=True, exist_ok=True)
         with open(logs / f"{time.strftime('%Y-%m-%d')}.jsonl", "a", encoding="utf-8") as f:

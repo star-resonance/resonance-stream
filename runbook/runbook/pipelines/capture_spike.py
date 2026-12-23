@@ -293,7 +293,7 @@ class CaptureSpike:
         got = [text for text in wanted if text in seen]
         self.rec.auto(check, f"the sniffer saw the chat this PC sent on {ip}", got == wanted,
                       f"{len(got)} of {len(wanted)} lines arrived ({len(seen)} packet-events); {self.said(events)}")
-        archived = [p["message"] for p in self.packets(events) if p["message"] in wanted and p.get("channel") != "WORLD"]
+        archived = [p["message"] for p in self.packets(events) if p["message"] in wanted and p.get("channel") not in ("WORLD", "FRIEND")]
 
         self.burst(events, server, ip, variant, "burst", f"{BURST_LINES} frames written at once", None)
         self.burst(events, server, ip, variant, "bytes", f"{BYTE_LINES} frames written one byte per TCP segment", 1)
@@ -402,7 +402,7 @@ class CaptureSpike:
         self.rec.auto("CS-restart-nodup", "the same lines sent again after a restart: a line the chat log restored is not shown a second time",
                       not reshown and not missing,
                       f"{len(archived)} archived lines; restored {len(restored)} rows, missing {missing}; shown again: {reshown}; "
-                      f"shown again that were not archived (WORLD): {[t for t in shown if t not in archived]}")
+                      f"shown again that were not archived (WORLD, FRIEND): {[t for t in shown if t not in archived]}")
         self.quit(again)
 
     @staticmethod
