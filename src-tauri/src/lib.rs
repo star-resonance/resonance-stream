@@ -88,6 +88,7 @@ pub fn run() {
                     resonance_core::history::ChannelLimits::new(&config.tab_limits),
                 )),
                 system_history: Mutex::new(VecDeque::with_capacity(200)),
+                conversations: Mutex::new(crate::io::friends::load(&handle)),
                 next_pid: 1.into(),
                 nickname_cache: Mutex::new(std::collections::HashMap::new()),
                 dictionary: RwLock::new(Arc::new(dictionary)),
@@ -202,6 +203,7 @@ pub fn run() {
             get_system_history,
             get_service_states,
             get_guild_relay_state,
+            get_conversations,
             check_all_updates,
             ignore_update,
             download_app_update,
@@ -259,6 +261,7 @@ pub fn run() {
         if let tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit = event {
             log::info!("Application closing. Cleaning AI Server...");
             ingame::shutdown();
+            io::friends::flush_now(_app_handle);
             // The tray's Quit ends the app without a close request.
             window::restore_grown_window(_app_handle);
 

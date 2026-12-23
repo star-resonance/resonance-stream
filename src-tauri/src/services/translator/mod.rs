@@ -451,6 +451,21 @@ impl Sink for AppSink<'_> {
         }
     }
 
+    fn conversation(&mut self, update: &resonance_core::conversations::Update) {
+        let state = self.state();
+        let changed = {
+            let mut store = state.conversations.lock();
+            let changed = store.book.apply(update);
+            if changed {
+                store.gate.mark_dirty();
+            }
+            changed
+        };
+        if changed {
+            crate::io::friends::emit_changed(self.app, update.own);
+        }
+    }
+
     fn relay_line(
         &mut self,
         chat: &ChatMessage,

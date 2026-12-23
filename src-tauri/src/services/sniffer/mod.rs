@@ -198,6 +198,8 @@ pub fn start_sniffer_worker(app: AppHandle, activity: Arc<SnifferActivity>) -> S
         let mut read_failures = 0u32;
 
         loop {
+            // The conversations' file, when a change is waiting and 5 seconds have passed.
+            crate::io::friends::flush_if_due(&app_handle);
             if let Err(crossbeam_channel::TryRecvError::Disconnected) = rx_main.try_recv() {
                 inject_system_message(
                     &app_handle,
@@ -393,6 +395,8 @@ fn scrub_rows(app: &AppHandle, state: &AppState, uid: u64, blocked: bool) {
     for message in changed {
         let _ = app.emit(resonance_types::ipc::event::CHAT_MESSAGE_UPDATE, message);
     }
+    // The conversation list flags a blocked friend from the block list.
+    crate::io::friends::emit_all(app);
 }
 
 #[tauri::command]

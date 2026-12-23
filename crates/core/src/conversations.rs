@@ -340,6 +340,13 @@ impl Book {
     }
 }
 
+/// What the app keeps: the book and when its file is due.
+#[derive(Debug, Default)]
+pub struct Store {
+    pub book: Book,
+    pub gate: SaveGate,
+}
+
 /// When to write the file: at most every [`SAVE_EVERY`], and a change made inside that window
 /// still gets written once it has passed (the caller asks again on its next turn).
 #[derive(Debug, Default)]
@@ -369,12 +376,6 @@ impl SaveGate {
     /// At exit: write whatever is waiting, whatever the window.
     pub fn flush(&mut self) -> bool {
         std::mem::take(&mut self.dirty)
-    }
-
-    /// After a write failed: try again at the next turn.
-    pub fn retry(&mut self) {
-        self.dirty = true;
-        self.last = None;
     }
 }
 

@@ -95,6 +95,7 @@ The zip pin protects the download, not the files later on disk. A process of the
 | A failed config read replaces the settings with defaults without a backup (`app_config.rs:226`) | confirmed gap W-7 |
 | The firewall rule is per exe (the name carries a hash of the exe path), so a dev exe and the installed exe do not delete each other's rule (`core/sniffer_net.rs`) | confirmed |
 | Chat logs contain other players' messages in plain text in the app data folder | by design; retention is configurable (`chat_log_retention_days`) |
+| `friends.json` (app data folder) holds the whisper conversations: character and friend IDs, friend names, message numbers and times, pinned flags. **No message text**, and nothing about it is logged. It is written atomically, at most every 5 seconds and at exit; a damaged file is set aside as `friends.json.bad` and an empty book starts; the settings' "clear chat history" empties it. A test looks for a message's text in the file | by design (FRD-2) |
 
 ### 3.7 The test bridge
 

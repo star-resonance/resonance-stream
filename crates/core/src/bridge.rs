@@ -145,6 +145,8 @@ pub enum Command {
     UnblockUser { uid: u64 },
     /// The backend's chat log as the UI reads it at start-up (`get_chat_history`), in the ack's `data`.
     GetChatHistory,
+    /// The whisper conversations of every character seen (`get_conversations`), in the ack's `data`.
+    GetConversations,
     /// Empty the backend's chat and system logs (`clear_chat_history`, the clear button).
     ClearHistory,
     /// Stop the sniffer and start a fresh one, as the network troubleshooter's buttons do (`restart_sniffer_command`). The ack
@@ -282,6 +284,7 @@ pub fn parse_command(topic: &str, payload: &[u8]) -> Result<Request, CommandErro
             }
         }
         "get-chat-history" => Command::GetChatHistory,
+        "get-conversations" => Command::GetConversations,
         "clear-history" => Command::ClearHistory,
         "restart-sniffer" => Command::RestartSniffer,
         "get-favorites" => Command::GetFavorites,
@@ -702,6 +705,10 @@ mod tests {
         assert_eq!(
             parse("get-chat-history", r#"{"id":"h"}"#).map(|r| r.command),
             Ok(Command::GetChatHistory)
+        );
+        assert_eq!(
+            parse("get-conversations", r#"{"id":"g"}"#).map(|r| r.command),
+            Ok(Command::GetConversations)
         );
         assert_eq!(
             parse("clear-history", r#"{"id":"c"}"#).map(|r| r.command),

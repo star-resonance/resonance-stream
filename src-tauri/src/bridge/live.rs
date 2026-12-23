@@ -276,6 +276,10 @@ async fn handle(app: &AppHandle, client: &Client, topic: &str, payload: &[u8]) {
             let history = crate::commands::chat_history(app);
             answer_data(serde_json::to_value(history).unwrap_or(Value::Null));
         }
+        Command::GetConversations => {
+            let lists = crate::commands::conversations(app);
+            answer_data(serde_json::to_value(lists).unwrap_or(Value::Null));
+        }
         Command::ClearHistory => {
             crate::commands::clear_history(app);
             answer(Ok(()));
