@@ -20,6 +20,7 @@ So a flaw that lets any of those inputs change what runs, runs as administrator.
 | Actor / input | Trust |
 |---|---|
 | Game server bytes on TCP 5003 (and anyone who can put packets on the path) | untrusted input |
+| Game server bytes on the game's **second (world) connection** (FRD-6; no port is built in: the game process's own TCP connections other than 5003, 443 and 80) | untrusted input, read on a thread of its own; only a friend's name, level and online state are kept (section 3.9) |
 | The update feed `latest.json` on this repo's GitHub releases | untrusted transport, authenticated by signature |
 | The metadata gist (model URL / hash / version, custom dictionary) | untrusted transport, **not signed** (the copies of the app that exist today read it; the next app version reads the signed `metadata` branch instead, D-28) |
 | The `metadata` branch of this repo (the signed model / dictionary metadata, from `metadata/` on `main`) | untrusted transport, authenticated by signature (written by `metadata.yml` on a pushed tag `metadata-v<N>`; read by the app from M3b on) |
@@ -127,6 +128,20 @@ Design: [`ingame-design.md`](ingame-design.md) sections 5 and 6. Chat sending is
 | Load: a remote thread (`LoadLibraryW`); the game's pid is found by the exe-name prefix `StarSEA` or `StarASIA`, then by the owner of the connection to port 5003 when several match; a 32-bit game is refused; nothing is written to the game's folder. Unload on `bye` or a broken pipe; a DLL whose unhook cannot be proven safe stays loaded (R5) | built; not run on Windows (unload as stated in the design) |
 
 Result: if these hold, a local process gains nothing over what it already has (it could inject into the game itself), and a swapped DLL is refused before it is loaded, with the check-to-load gap closed or named. None of it is confirmed until R4 to R6 exist and Kade has run them on Windows.
+
+### 3.9 The world connection (`crates/core/protocol/world.rs`, `world_tap.rs`, `world_conn.rs`; FRD-6)
+
+The game has a second connection that carries its main traffic (positions, fights, other players). SRchat reads it, with the same raw socket as the chat (nothing is hooked or injected), **only to learn the name, level and online state of the people in the conversation list**.
+
+| Check | Status |
+|---|---|
+| Which connections: the established connections of the **game's own processes** (the pids of the game exe) from the Windows TCP table, read every second, except remote ports 5003, 443 and 80. No port number is built in; another program's connection is never in the set | confirmed (tests in `world_conn.rs`) |
+| The capture thread only **copies** a world packet into a bounded queue (1,024 packets); a full queue drops world packets and counts them (a number in the debug log), never a chat packet. The reading is on its own thread | confirmed (tests in `world_tap.rs`; speed: 10 MB took 16 ms in a release build, the limit is 5 % of a core) |
+| Limits: a frame is at most 1 MiB, an outer frame inflates to at most 8 MiB, one level of nesting, and a stream whose first 64 KB hold no valid frame is ignored until it closes; random bytes and a zstd bomb give nothing | confirmed (tests in `protocol/world.rs`) |
+| **What is kept:** from the reply to the game's social-data call only a person's ID, name, level and online state, and only for people in the conversation list (or who join it within 60 seconds). Everything else is dropped as soon as it is unpacked. The reply must have two equal IDs and a name of 1 to 64 bytes. Level and online state are held in memory only; the name is already in `friends.json` (3.6) | confirmed (tests in `conversations.rs`) |
+| Nothing about the world connection is logged except the count of dropped packets: no name, no ID, no frame. The raw capture still records port 5003 only | by design |
+
+Not verified on the real game: that the game asks for every name after login, the load in a crowded place, and that the world port may differ (Kade's try).
 
 ## 4. Threat scenarios
 
