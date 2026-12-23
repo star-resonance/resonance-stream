@@ -844,7 +844,9 @@ fn decode_lines(text: &str) -> Vec<ChatMessage> {
             let events = match frame.kind {
                 FrameKind::Live => parsing_pipeline(&frame.root),
                 FrameKind::History => history_pipeline(&frame.root),
-                FrameKind::State | FrameKind::Return(_) | FrameKind::ConversationChanged => Vec::new(),
+                FrameKind::State | FrameKind::Return(_) | FrameKind::ConversationChanged => {
+                    Vec::new()
+                }
             };
             out.extend(events.into_iter().map(|Port5003Event::Chat(chat)| chat));
         }
