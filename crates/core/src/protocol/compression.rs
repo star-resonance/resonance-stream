@@ -10,12 +10,17 @@ pub const MAX_DECOMPRESSED: usize = 1 << 20;
 /// Inflates one zstd frame; `None` if it is not valid zstd or would inflate
 /// past [`MAX_DECOMPRESSED`].
 pub fn decompress(data: &[u8]) -> Option<Vec<u8>> {
+    decompress_limited(data, MAX_DECOMPRESSED)
+}
+
+/// [`decompress`] with the cap chosen by the caller (the world connection's frames are bigger).
+pub fn decompress_limited(data: &[u8], max: usize) -> Option<Vec<u8>> {
     let mut decoder = StreamingDecoder::new(data).ok()?;
     let mut out = Vec::new();
     // One byte over the cap tells "exactly the cap" from "more than the cap".
-    let limit = MAX_DECOMPRESSED as u64 + 1;
+    let limit = max as u64 + 1;
     decoder.by_ref().take(limit).read_to_end(&mut out).ok()?;
-    (out.len() <= MAX_DECOMPRESSED).then_some(out)
+    (out.len() <= max).then_some(out)
 }
 
 #[cfg(test)]

@@ -226,6 +226,73 @@ pub fn send_answer_frame(sent: &SynthMessage, cooldown_end: u64) -> Vec<u8> {
     frame_of(0x0003, 12, &root_of(&fields))
 }
 
+/// What a world-connection reply names about one person (invented data in tests).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SynthSocial {
+    pub id: u64,
+    pub name: String,
+    pub level: u64,
+    /// Field 9: the offline time in ms; `None` leaves the field out (online).
+    pub offline_ms: Option<u64>,
+}
+
+/// The reply to `GetSocialData`, as a root: `{1: mask, 2: {1: ID, 3: {1: ID, 3: name, 6: level,
+/// 9: offline time}}}`. `outer_id` is the `2.1` ID (a test makes it differ from `social.id`).
+pub fn social_reply_root(social: &SynthSocial, outer_id: u64) -> Vec<u8> {
+    let mut data = Vec::new();
+    varint_field(0x08, social.id, &mut data);
+    bytes_field(0x1A, social.name.as_bytes(), &mut data);
+    varint_field(0x30, social.level, &mut data);
+    if let Some(ms) = social.offline_ms {
+        varint_field(0x48, ms, &mut data);
+    }
+    let mut person = Vec::new();
+    varint_field(0x08, outer_id, &mut person);
+    bytes_field(0x1A, &data, &mut person);
+    let mut message = Vec::new();
+    varint_field(0x08, 1, &mut message);
+    bytes_field(0x12, &person, &mut message);
+    root_of(&message)
+}
+
+/// A Return (`0x0003`, or `0x8003` when `compressed`) with this root, as nested in a world frame.
+pub fn world_return_frame(root: &[u8], compressed: bool) -> Vec<u8> {
+    if compressed {
+        frame_of(
+            0x8003,
+            12,
+            &compress_to_vec(root, CompressionLevel::Fastest),
+        )
+    } else {
+        frame_of(0x0003, 12, root)
+    }
+}
+
+/// A server frame of the world connection: `0x0006` (or `0x8006`, one zstd block) holding a
+/// `u32` sequence number and whole nested frames.
+pub fn world_nest_frame(nested: &[Vec<u8>], compressed: bool, sequence: u32) -> Vec<u8> {
+    let mut body = Vec::new();
+    for frame in nested {
+        body.extend_from_slice(frame);
+    }
+    let mut out = vec![0u8; 4];
+    out.extend(if compressed { 0x8006u16 } else { 0x0006u16 }.to_be_bytes());
+    out.extend(sequence.to_be_bytes());
+    if compressed {
+        out.extend(compress_to_vec(&body[..], CompressionLevel::Fastest));
+    } else {
+        out.extend(body);
+    }
+    let len = out.len() as u32;
+    out[..4].copy_from_slice(&len.to_be_bytes());
+    out
+}
+
+/// A nested frame of a type the reader must drop (a position update, a fight ...): `0x0002`.
+pub fn world_other_frame(body: &[u8]) -> Vec<u8> {
+    frame_of(0x0002, 16, body)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
