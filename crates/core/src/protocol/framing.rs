@@ -32,6 +32,9 @@ pub(crate) const COMPRESSED: u16 = 0x8000;
 pub(crate) const TYPE_CHAT: u16 = 0x0002;
 pub(crate) const TYPE_OWN_LINE: u16 = 0x0003;
 pub(crate) const TYPE_KEEPALIVE: u16 = 0x0004;
+/// The chat service (`ChitChat`) in a `0x0002` frame's header, and its conversation-changed method.
+pub(crate) const SERVICE_CHAT: u64 = 164_931_432;
+pub(crate) const METHOD_CONVERSATION_CHANGED: u32 = 3;
 const ROOT_TAG: u8 = 0x0A;
 const ZSTD_FIRST_BYTE: u8 = 0x28;
 
@@ -49,6 +52,9 @@ pub enum FrameKind {
     /// A plain `0x0003` without history lines: the server's Return to an RPC
     /// (`protocol::rpc_return`).
     Return(RpcReturn),
+    /// `0x0002` of the chat service's method 3: a conversation was added, updated or removed
+    /// (`protocol::conversations`).
+    ConversationChanged,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -233,6 +239,7 @@ pub(crate) fn decode(ty: u16, body: &[u8]) -> Option<Frame> {
         return None;
     }
     let kind = match ty {
+        TYPE_CHAT if is_conversation_changed(body) => FrameKind::ConversationChanged,
         TYPE_CHAT => FrameKind::Live,
         t if t == COMPRESSED | TYPE_CHAT => FrameKind::State,
         t if t == COMPRESSED | TYPE_OWN_LINE => FrameKind::History,
@@ -243,6 +250,16 @@ pub(crate) fn decode(ty: u16, body: &[u8]) -> Option<Frame> {
         _ => return None,
     };
     Some(Frame { kind, root })
+}
+
+/// Whether a `0x0002` body's header (service u64, stub u32, method u32) names the chat service's
+/// conversation-changed method.
+fn is_conversation_changed(body: &[u8]) -> bool {
+    let (Some(service), Some(method)) = (body.get(..8), body.get(12..16)) else {
+        return false;
+    };
+    u64::from_be_bytes(service.try_into().unwrap_or_default()) == SERVICE_CHAT
+        && u32::from_be_bytes(method.try_into().unwrap_or_default()) == METHOD_CONVERSATION_CHANGED
 }
 
 /// Whether a root carries chat lines in field 5 (the history layout).
@@ -308,6 +325,28 @@ mod tests {
 
     fn roots(frames: &[Frame]) -> Vec<&[u8]> {
         frames.iter().map(|f| f.root.as_slice()).collect()
+    }
+
+    /// A `0x0002` frame with the given service and method in its header.
+    fn chat_frame_to(service: u64, method: u32, body: &[u8]) -> Vec<u8> {
+        let mut header = service.to_be_bytes().to_vec();
+        header.extend(7u32.to_be_bytes());
+        header.extend(method.to_be_bytes());
+        frame_with_header(TYPE_CHAT, &header, &root(body))
+    }
+
+    #[test]
+    fn method_3_of_the_chat_service_is_a_conversation_change_and_method_1_stays_live() {
+        let kind = |service, method| {
+            let got = FrameAssembler::new().push(&chat_frame_to(service, method, b"x"));
+            assert_eq!(got.len(), 1);
+            got[0].kind
+        };
+        assert_eq!(kind(164_931_432, 3), FrameKind::ConversationChanged);
+        assert_eq!(kind(164_931_432, 1), FrameKind::Live);
+        assert_eq!(kind(164_931_432, 2), FrameKind::Live);
+        // Another service's method 3 is not ours.
+        assert_eq!(kind(103_198_054, 3), FrameKind::Live);
     }
 
     #[test]

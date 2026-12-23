@@ -172,6 +172,27 @@ pub fn set_blocked_for_uid<'a>(
         .collect()
 }
 
+/// Gives `own` as the own ID to every Friend line that has none (0) and names `own` as its sender
+/// or its receiver; returns copies of the rows that changed, for the caller to emit once it has
+/// released the history lock.
+pub fn adopt_own_uid<'a>(
+    messages: impl IntoIterator<Item = &'a mut ChatMessage>,
+    own: u64,
+) -> Vec<ChatMessage> {
+    messages
+        .into_iter()
+        .filter(|m| {
+            m.channel == resonance_types::Channel::Friend
+                && m.own_uid == 0
+                && (m.uid == own || m.target_uid == own)
+        })
+        .map(|m| {
+            m.own_uid = own;
+            m.clone()
+        })
+        .collect()
+}
+
 /// [`load_recent`] examining at most `max_lines` log lines (newest first), so
 /// the start-up cost does not grow with the age of the log folder: a channel
 /// that never fills (LOCAL, PARTY) would otherwise read every line ever saved.
@@ -385,6 +406,30 @@ pub fn dataset_entry(chat: &ChatMessage, now_ms: u64) -> serde_json::Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_friend_line_without_an_own_id_gets_it_when_it_names_it() {
+        use resonance_types::Channel;
+        let line = |channel, uid, target_uid, own_uid| ChatMessage {
+            channel,
+            uid,
+            target_uid,
+            own_uid,
+            ..Default::default()
+        };
+        // Invented IDs: mine is 10, the friend's is 20, a stranger's is 30.
+        let mut rows = vec![
+            line(Channel::Friend, 20, 10, 0),  // incoming, mine as the receiver
+            line(Channel::Friend, 10, 20, 0),  // mine, as the sender
+            line(Channel::Friend, 30, 31, 0),  // not mine
+            line(Channel::Friend, 20, 10, 11), // already has an ID
+            line(Channel::Guild, 20, 10, 0),   // not a friend line
+        ];
+        let changed = adopt_own_uid(rows.iter_mut(), 10);
+        assert_eq!(changed.len(), 2);
+        let own: Vec<u64> = rows.iter().map(|m| m.own_uid).collect();
+        assert_eq!(own, [10, 10, 0, 11, 0]);
+    }
 
     #[test]
     fn the_reload_stops_when_every_archived_channel_is_full_friend_chat_is_not_waited_for() {

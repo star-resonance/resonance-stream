@@ -1,6 +1,8 @@
 use crate::capture::message_processor::{MessageProcessor, ProcessAction, DEFAULT_DEDUP_CAPACITY};
 use crate::capture::stream_tracker::{StreamKey, StreamTracker};
+use crate::conversations::{Input, Update};
 use crate::game_clients::{ClientFact, Endpoint, Roster};
+use crate::protocol::conversations;
 use crate::protocol::framing::FrameKind;
 use crate::protocol::own_player::{own_player, OwnPlayer};
 use crate::protocol::parser::{history_pipeline, parsing_pipeline, Port5003Event};
@@ -22,6 +24,11 @@ pub enum PipelineAction {
     /// record arrives and again whenever it changes; `None` when the connection is gone (closed,
     /// or idle past `CLIENT_IDLE_TIMEOUT`).
     OwnPlayer(Endpoint, Option<OwnPlayer>),
+    /// What the capture learned about a character's whisper conversations.
+    Conversation(Update),
+    /// My character's ID, learned from a conversation frame before the world state gave it:
+    /// stored Friend lines that named it without knowing it are now known.
+    OwnUid(u64),
 }
 
 /// A Return the sniffer framed, with what the send verdict needs: the client end it came in
@@ -221,7 +228,14 @@ impl ChatPipeline {
         for frame in frames {
             let (events, origin) = match frame.kind {
                 FrameKind::Live => (parsing_pipeline(&frame.root), Origin::Live),
-                FrameKind::History => (history_pipeline(&frame.root), Origin::History),
+                FrameKind::History => {
+                    self.conversation_list(&frame.root, local, now, &mut actions);
+                    (history_pipeline(&frame.root), Origin::History)
+                }
+                FrameKind::ConversationChanged => {
+                    self.conversation_change(&frame.root, local, now, &mut actions);
+                    continue;
+                }
                 FrameKind::State => {
                     if let Some(player) = own_player(&frame.root) {
                         if self.roster.own_record(local, player, now) {
@@ -231,6 +245,7 @@ impl ChatPipeline {
                     continue;
                 }
                 FrameKind::Return(ret) => {
+                    self.conversation_return(&frame.root, &ret, local, now, &mut actions);
                     if let Some(ms) = ret.server_time.and_then(|t| t.checked_mul(1000)) {
                         self.clock.observe(local, ms, now);
                     }
@@ -260,11 +275,130 @@ impl ChatPipeline {
                         self.clock.observe(local, ms, now);
                     }
                 }
-                actions.extend(self.feed(chat, origin, Some(local), &is_blocked, &mut assign_pid));
+                if let Some(action) =
+                    self.feed(chat, origin, Some(local), &is_blocked, &mut assign_pid)
+                {
+                    let line = match &action {
+                        PipelineAction::EmitNewMessage(chat, _, _) => conversation_line(chat),
+                        _ => None,
+                    };
+                    actions.push(action);
+                    actions.extend(line.map(PipelineAction::Conversation));
+                }
             }
         }
 
         actions
+    }
+
+    /// My character's ID on this connection: the world state's, else what a conversation frame
+    /// proves (`learn_own`).
+    fn own_of(&self, local: Endpoint) -> Option<u64> {
+        self.roster.own_uid_of(local)
+    }
+
+    /// Takes `uid` as this connection's own ID when none is known yet, and says so.
+    fn learn_own(
+        &mut self,
+        local: Endpoint,
+        uid: u64,
+        now: Instant,
+        actions: &mut Vec<PipelineAction>,
+    ) {
+        if uid != 0 && self.own_of(local).is_none() {
+            self.roster.own_uid(local, uid, now);
+            actions.push(PipelineAction::OwnUid(uid));
+        }
+    }
+
+    /// A parsed list becomes an update. Without the world state's ID, the list names mine: the
+    /// other side of a message that names its entry's friend.
+    fn list_update(
+        &mut self,
+        entries: Vec<conversations::Entry>,
+        local: Endpoint,
+        now: Instant,
+        actions: &mut Vec<PipelineAction>,
+    ) {
+        let proven = entries.iter().find_map(|e| {
+            let l = e.latest.as_ref()?;
+            if l.sender == e.friend {
+                Some(l.receiver)
+            } else if l.receiver == e.friend {
+                Some(l.sender)
+            } else {
+                None
+            }
+        });
+        self.learn_own(local, proven.unwrap_or(0), now, actions);
+        if let Some(own) = self.own_of(local) {
+            actions.push(PipelineAction::Conversation(Update {
+                own,
+                input: Input::List(entries),
+            }));
+        }
+    }
+
+    /// The list of conversations, when this root is one.
+    fn conversation_list(
+        &mut self,
+        root: &[u8],
+        local: Endpoint,
+        now: Instant,
+        actions: &mut Vec<PipelineAction>,
+    ) {
+        if let Some(entries) = conversations::parse_list(root) {
+            self.list_update(entries, local, now, actions);
+        }
+    }
+
+    /// A conversation-changed frame. A message in it from the friend names me as its receiver.
+    fn conversation_change(
+        &mut self,
+        root: &[u8],
+        local: Endpoint,
+        now: Instant,
+        actions: &mut Vec<PipelineAction>,
+    ) {
+        let Some(change) = conversations::parse_change(root) else {
+            return;
+        };
+        if let conversations::Change::Upsert(entry) = &change {
+            if let Some(latest) = entry.latest.as_ref().filter(|l| l.sender == entry.friend) {
+                self.learn_own(local, latest.receiver, now, actions);
+            }
+        }
+        if let Some(own) = self.own_of(local) {
+            actions.push(PipelineAction::Conversation(Update {
+                own,
+                input: Input::Change(change),
+            }));
+        }
+    }
+
+    /// A Return: the list, the answer to an accepted send (its message is mine), or a read mark.
+    fn conversation_return(
+        &mut self,
+        root: &[u8],
+        ret: &RpcReturn,
+        local: Endpoint,
+        now: Instant,
+        actions: &mut Vec<PipelineAction>,
+    ) {
+        if let Some(entries) = conversations::parse_list(root) {
+            self.list_update(entries, local, now, actions);
+        } else if let Some(me) =
+            conversations::parse_sent_sender(root).filter(|_| ret.err_code == 0)
+        {
+            self.learn_own(local, me, now, actions);
+        } else if let (Some(mark), Some(own)) =
+            (conversations::parse_read_mark(root), self.own_of(local))
+        {
+            actions.push(PipelineAction::Conversation(Update {
+                own,
+                input: Input::Read(mark),
+            }));
+        }
     }
 
     /// One decoded chat message through the rules every message gets: unknown
@@ -309,6 +443,25 @@ impl ChatPipeline {
             }
         }
     }
+}
+
+/// A new friend line as numbers for the book: none while the friend is not known.
+fn conversation_line(chat: &ChatMessage) -> Option<Update> {
+    // A line of mine without a receiver reads as a line with myself: no conversation.
+    let friend = chat
+        .friend_uid()
+        .filter(|friend| chat.own_uid != 0 && *friend != chat.own_uid)?;
+    (chat.sequence_id != 0).then(|| Update {
+        own: chat.own_uid,
+        input: Input::Line {
+            friend,
+            number: chat.sequence_id,
+            time: chat.timestamp,
+            friend_name: (chat.uid == friend && !chat.nickname.is_empty())
+                .then(|| chat.nickname.clone()),
+            from_me: chat.uid == chat.own_uid,
+        },
+    })
 }
 
 #[cfg(test)]
@@ -926,6 +1079,9 @@ mod tests {
             }
             Some(PipelineAction::OwnPlayer(..)) => {
                 panic!("expected a new message, got an own-player record")
+            }
+            Some(PipelineAction::Conversation(_) | PipelineAction::OwnUid(_)) => {
+                panic!("expected a new message, got a conversation update")
             }
             None => panic!("expected a new message, got nothing"),
         }
@@ -1631,5 +1787,344 @@ mod tests {
             .filter(|a| matches!(a, PipelineAction::EmitNewMessage(..)))
             .count();
         assert_eq!(emits, 1);
+    }
+
+    // --- conversations ---------------------------------------------------------------------
+    // Invented IDs: my characters are 10 and 11; friends are 20, 21, 22.
+
+    use crate::capture::synth::{
+        conversation_changed_frame, conversation_list_frame, conversation_removed_frame,
+        live_chat_frame, read_mark_frame, send_answer_frame, SynthEntry, SynthMessage,
+    };
+    use crate::conversations::Book;
+
+    const SECRET_TEXT: &str = "an invented secret line";
+
+    fn message(number: u64, sender: u64, receiver: u64, time: u64) -> SynthMessage<'static> {
+        SynthMessage {
+            number,
+            sender,
+            name: if sender == 20 { "Amber" } else { "Me" },
+            time,
+            receiver,
+            text: SECRET_TEXT,
+        }
+    }
+
+    fn entry(
+        friend: u64,
+        read: Option<u64>,
+        pinned: bool,
+        latest: Option<SynthMessage<'static>>,
+    ) -> SynthEntry<'static> {
+        SynthEntry {
+            friend,
+            read,
+            pinned,
+            latest,
+        }
+    }
+
+    /// 28-style list: one entry with messages in both directions, one empty.
+    fn sample_entries() -> Vec<SynthEntry<'static>> {
+        vec![
+            entry(20, Some(3), true, Some(message(4, 20, 10, 100))),
+            entry(21, Some(7), false, Some(message(7, 10, 21, 50))),
+            entry(22, None, false, None),
+        ]
+    }
+
+    fn friend_line_frame(number: u64, sender: u64, receiver: u64) -> Vec<u8> {
+        live_chat_frame(&ChatMessage {
+            channel: Channel::Friend,
+            uid: sender,
+            nickname: if sender == 20 { "Amber" } else { "Me" }.into(),
+            target_uid: receiver,
+            sequence_id: number,
+            timestamp: 200 + number,
+            message: SECRET_TEXT.into(),
+            ..Default::default()
+        })
+    }
+
+    /// The book the actions build.
+    fn book_of(actions: &[PipelineAction]) -> Book {
+        let mut book = Book::new();
+        for action in actions {
+            if let PipelineAction::Conversation(update) = action {
+                book.apply(update);
+            }
+        }
+        book
+    }
+
+    fn unread(book: &Book, own: u64, friend: u64) -> Option<u64> {
+        book.list(own, |_| false)
+            .conversations
+            .iter()
+            .find(|c| c.friend_uid == friend)
+            .map(|c| c.unread())
+    }
+
+    fn own_ids(actions: &[PipelineAction]) -> Vec<u64> {
+        actions
+            .iter()
+            .filter_map(|a| match a {
+                PipelineAction::OwnUid(own) => Some(*own),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_list_in_either_frame_type_fills_the_book() {
+        for compressed in [true, false] {
+            let mut pipeline = ChatPipeline::new();
+            let actions = feed_all(
+                &mut pipeline,
+                single_client(),
+                &[
+                    own_record_frame(10, None),
+                    conversation_list_frame(&sample_entries(), compressed),
+                ],
+            );
+            let book = book_of(&actions);
+            assert_eq!(unread(&book, 10, 20), Some(1), "{compressed}");
+            assert_eq!(unread(&book, 10, 21), Some(0));
+            assert_eq!(unread(&book, 10, 22), Some(0));
+            assert!(own_ids(&actions).is_empty(), "the world state came first");
+        }
+    }
+
+    #[test]
+    fn a_list_before_the_world_state_names_my_id_itself() {
+        let mut pipeline = ChatPipeline::new();
+        let actions = feed_all(
+            &mut pipeline,
+            single_client(),
+            &[conversation_list_frame(&sample_entries(), true)],
+        );
+        assert_eq!(own_ids(&actions), [10]);
+        assert_eq!(unread(&book_of(&actions), 10, 20), Some(1));
+    }
+
+    #[test]
+    fn a_change_frame_gives_the_friend_the_count_and_my_id_when_started_in_the_middle() {
+        let mut pipeline = ChatPipeline::new();
+        let actions = feed_all(
+            &mut pipeline,
+            single_client(),
+            &[
+                friend_line_frame(5, 20, 10),
+                conversation_changed_frame(&entry(
+                    20,
+                    Some(4),
+                    false,
+                    Some(message(5, 20, 10, 205)),
+                )),
+            ],
+        );
+        // The line was shown before my ID was known: it has no friend yet ...
+        let lines = friend_lines(
+            actions
+                .iter()
+                .filter(|a| matches!(a, PipelineAction::EmitNewMessage(..)))
+                .map(|a| match a {
+                    PipelineAction::EmitNewMessage(c, o, e) => {
+                        PipelineAction::EmitNewMessage(c.clone(), *o, *e)
+                    }
+                    _ => unreachable!(),
+                })
+                .collect(),
+        );
+        assert_eq!((lines[0].own_uid, lines[0].friend_uid()), (0, None));
+        // ... and the change gives my ID, so the stored line can be updated, and the friend.
+        assert_eq!(own_ids(&actions), [10]);
+        assert_eq!(unread(&book_of(&actions), 10, 20), Some(1));
+        // Told again, it is not new.
+        let again = feed_all(
+            &mut pipeline,
+            single_client(),
+            &[conversation_changed_frame(&entry(
+                20,
+                Some(4),
+                false,
+                Some(message(5, 20, 10, 205)),
+            ))],
+        );
+        assert!(own_ids(&again).is_empty());
+    }
+
+    #[test]
+    fn a_change_whose_message_is_not_the_friends_does_not_name_my_id() {
+        let mut pipeline = ChatPipeline::new();
+        let actions = feed_all(
+            &mut pipeline,
+            single_client(),
+            &[conversation_changed_frame(&entry(
+                21,
+                Some(7),
+                false,
+                Some(message(8, 10, 21, 60)),
+            ))],
+        );
+        assert!(own_ids(&actions).is_empty());
+        assert!(book_of(&actions).is_empty());
+    }
+
+    #[test]
+    fn a_removal_a_read_mark_and_live_lines_follow_the_book() {
+        let mut pipeline = ChatPipeline::new();
+        let actions = feed_all(
+            &mut pipeline,
+            single_client(),
+            &[
+                own_record_frame(10, None),
+                conversation_list_frame(&sample_entries(), true),
+                friend_line_frame(5, 20, 10),
+                friend_line_frame(6, 20, 10),
+                read_mark_frame(20, 5),
+                friend_line_frame(8, 10, 21), // mine, to 21
+                conversation_removed_frame(22),
+            ],
+        );
+        let book = book_of(&actions);
+        assert_eq!(unread(&book, 10, 20), Some(1)); // 6 - 5
+        assert_eq!(unread(&book, 10, 21), Some(0)); // my own line
+        assert_eq!(unread(&book, 10, 22), None); // removed
+    }
+
+    #[test]
+    fn my_own_line_without_a_receiver_is_no_conversation_with_myself() {
+        let mut pipeline = ChatPipeline::new();
+        let actions = feed_all(
+            &mut pipeline,
+            single_client(),
+            &[
+                own_record_frame(10, None),
+                // Sent by me (10), no receiver field: `friend_uid()` would say 10.
+                live_chat_frame(&ChatMessage {
+                    channel: Channel::Friend,
+                    uid: 10,
+                    nickname: "Me".into(),
+                    sequence_id: 3,
+                    timestamp: 9,
+                    message: SECRET_TEXT.into(),
+                    ..Default::default()
+                }),
+            ],
+        );
+        assert!(book_of(&actions).is_empty());
+    }
+
+    #[test]
+    fn replies_that_look_alike_change_nothing() {
+        let mut pipeline = ChatPipeline::new();
+        let mut frames = vec![
+            own_record_frame(10, None),
+            conversation_list_frame(&sample_entries(), true),
+        ];
+        let before = book_of(&feed_all(&mut pipeline, single_client(), &frames));
+        frames.clear();
+        // `{ 3: { 1: 405 } }` as a Return; `{ 1: 6, 2: 1 }`: a read of a conversation nobody has.
+        frames.push(frame_of(
+            0x0003,
+            12,
+            &pb_msg(1, &pb_msg(3, &pb_int(1, 405))),
+        ));
+        frames.push(read_mark_frame(6, 1));
+        // An old mark and one above the newest number.
+        frames.push(read_mark_frame(20, 1));
+        frames.push(read_mark_frame(20, 99));
+        let more = feed_all(&mut pipeline, single_client(), &frames);
+        let mut book = before.clone();
+        for action in &more {
+            if let PipelineAction::Conversation(update) = action {
+                book.apply(update);
+            }
+        }
+        assert_eq!(book, before);
+    }
+
+    #[test]
+    fn an_accepted_sends_answer_names_my_id_before_anything_else_does() {
+        let mut pipeline = ChatPipeline::new();
+        let actions = feed_all(
+            &mut pipeline,
+            single_client(),
+            &[
+                send_answer_frame(&message(9, 10, 21, 300), 400),
+                // The send's own line comes next, and now has my ID.
+                friend_line_frame(9, 10, 21),
+            ],
+        );
+        assert_eq!(own_ids(&actions), [10]);
+        let lines = friend_lines(actions);
+        assert_eq!((lines[0].own_uid, lines[0].friend_uid()), (10, Some(21)));
+    }
+
+    #[test]
+    fn two_characters_on_one_pc_keep_their_own_books() {
+        let mut pipeline = ChatPipeline::new();
+        let mut actions = feed_all(
+            &mut pipeline,
+            ep(1),
+            &[
+                own_record_frame(10, None),
+                conversation_list_frame(
+                    &[entry(20, Some(0), false, Some(message(2, 20, 10, 9)))],
+                    true,
+                ),
+            ],
+        );
+        actions.extend(feed_all(
+            &mut pipeline,
+            ep(2),
+            &[
+                own_record_frame(11, None),
+                conversation_list_frame(
+                    &[entry(20, Some(0), false, Some(message(5, 20, 11, 9)))],
+                    true,
+                ),
+            ],
+        ));
+        let book = book_of(&actions);
+        assert_eq!(
+            (unread(&book, 10, 20), unread(&book, 11, 20)),
+            (Some(2), Some(5))
+        );
+    }
+
+    #[test]
+    fn no_message_text_reaches_the_book_or_its_file() {
+        let mut pipeline = ChatPipeline::new();
+        let actions = feed_all(
+            &mut pipeline,
+            single_client(),
+            &[
+                own_record_frame(10, None),
+                conversation_list_frame(&sample_entries(), true),
+                conversation_changed_frame(&entry(
+                    20,
+                    Some(4),
+                    false,
+                    Some(message(5, 20, 10, 205)),
+                )),
+                friend_line_frame(6, 20, 10),
+                send_answer_frame(&message(9, 10, 21, 300), 400),
+            ],
+        );
+        let book = book_of(&actions);
+        let file = book.to_json();
+        assert!(!file.contains("invented") && !file.contains("secret"));
+        assert!(!format!("{book:?}").contains("invented"));
+        let events: Vec<String> = actions
+            .iter()
+            .filter_map(|a| match a {
+                PipelineAction::Conversation(u) => Some(format!("{u:?}")),
+                _ => None,
+            })
+            .collect();
+        assert!(events.iter().all(|e| !e.contains("invented")));
     }
 }

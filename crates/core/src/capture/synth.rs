@@ -49,6 +49,10 @@ fn chat_block(chat: &ChatMessage) -> Vec<u8> {
     varint_field(0x28, chat.level, &mut sender);
 
     let mut message = Vec::new();
+    // A friend line names its receiver (message field 2); no other line has a target.
+    if chat.target_uid != 0 {
+        varint_field(0x10, chat.target_uid, &mut message);
+    }
     match chat
         .message
         .strip_prefix("emojiPic=")
@@ -110,6 +114,116 @@ pub fn history_frame(channel: Channel, newest_first: &[ChatMessage]) -> Vec<u8> 
     }
     let packed = compress_to_vec(&root_of(&fields)[..], CompressionLevel::Fastest);
     frame_of(0x8003, 12, &packed)
+}
+
+/// One message of a conversation as the server states it, text included (so a test can look for
+/// it where it must not appear).
+#[derive(Debug, Clone, Copy)]
+pub struct SynthMessage<'a> {
+    pub number: u64,
+    pub sender: u64,
+    pub name: &'a str,
+    pub time: u64,
+    pub receiver: u64,
+    pub text: &'a str,
+}
+
+/// One conversation: `{1: friend, 2: last read, 3: pinned, 4: latest message}`.
+#[derive(Debug, Clone, Copy)]
+pub struct SynthEntry<'a> {
+    pub friend: u64,
+    pub read: Option<u64>,
+    pub pinned: bool,
+    pub latest: Option<SynthMessage<'a>>,
+}
+
+fn message_block(m: &SynthMessage) -> Vec<u8> {
+    chat_block(&ChatMessage {
+        sequence_id: m.number,
+        uid: m.sender,
+        nickname: m.name.into(),
+        timestamp: m.time,
+        target_uid: m.receiver,
+        message: m.text.into(),
+        ..Default::default()
+    })
+}
+
+fn entry_block(e: &SynthEntry) -> Vec<u8> {
+    let mut out = Vec::new();
+    varint_field(0x08, e.friend, &mut out);
+    if let Some(read) = e.read {
+        varint_field(0x10, read, &mut out);
+    }
+    if e.pinned {
+        varint_field(0x18, 1, &mut out);
+    }
+    if let Some(m) = &e.latest {
+        bytes_field(0x22, &message_block(m), &mut out);
+    }
+    out
+}
+
+/// The server's conversation list, once after entering the world: `{3: entry, ..}` as a `0x8003`
+/// frame (`compressed`) or a plain `0x0003` one.
+pub fn conversation_list_frame(entries: &[SynthEntry], compressed: bool) -> Vec<u8> {
+    let mut fields = Vec::new();
+    for e in entries {
+        bytes_field(0x1A, &entry_block(e), &mut fields);
+    }
+    let root = root_of(&fields);
+    if compressed {
+        frame_of(
+            0x8003,
+            12,
+            &compress_to_vec(&root[..], CompressionLevel::Fastest),
+        )
+    } else {
+        frame_of(0x0003, 12, &root)
+    }
+}
+
+/// `[len][0x0002][service][stub][method][root]`: the chat service's method 3.
+fn conversation_changed(fields: &[u8]) -> Vec<u8> {
+    let mut frame = vec![0u8; 4];
+    frame.extend(0x0002u16.to_be_bytes());
+    frame.extend(164_931_432u64.to_be_bytes());
+    frame.extend(1u32.to_be_bytes());
+    frame.extend(3u32.to_be_bytes());
+    frame.extend(root_of(fields));
+    let len = frame.len() as u32;
+    frame[..4].copy_from_slice(&len.to_be_bytes());
+    frame
+}
+
+/// A conversation added or updated: `{2: entry}`.
+pub fn conversation_changed_frame(entry: &SynthEntry) -> Vec<u8> {
+    let mut fields = Vec::new();
+    bytes_field(0x12, &entry_block(entry), &mut fields);
+    conversation_changed(&fields)
+}
+
+/// A conversation removed: `{3: friend}`.
+pub fn conversation_removed_frame(friend: u64) -> Vec<u8> {
+    let mut fields = Vec::new();
+    varint_field(0x18, friend, &mut fields);
+    conversation_changed(&fields)
+}
+
+/// The game marked a conversation read: a `0x0003` Return `{1: friend, 2: last read}`.
+pub fn read_mark_frame(friend: u64, read: u64) -> Vec<u8> {
+    let mut fields = Vec::new();
+    varint_field(0x08, friend, &mut fields);
+    varint_field(0x10, read, &mut fields);
+    frame_of(0x0003, 12, &root_of(&fields))
+}
+
+/// The answer to an accepted send: a `0x0003` Return `{3: the message, 4: cooldown end}`.
+pub fn send_answer_frame(sent: &SynthMessage, cooldown_end: u64) -> Vec<u8> {
+    let mut fields = Vec::new();
+    bytes_field(0x1A, &message_block(sent), &mut fields);
+    varint_field(0x20, cooldown_end, &mut fields);
+    frame_of(0x0003, 12, &root_of(&fields))
 }
 
 #[cfg(test)]

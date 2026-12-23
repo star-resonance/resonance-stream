@@ -1098,6 +1098,8 @@ class App:
             ack()
         elif command == "get-chat-history":
             ack(data=[dict(m) for m in self.history])
+        elif command == "get-conversations":
+            ack(data=[])  # this fake sees no conversation list: no character has any
         elif command == "sync-dictionary":
             ack(self.sync_dictionary())
         elif command == "save-local-dictionary":

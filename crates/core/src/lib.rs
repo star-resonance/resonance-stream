@@ -6,6 +6,7 @@ pub mod bridge;
 pub mod capture;
 pub mod click_through;
 pub mod config_migration;
+pub mod conversations;
 pub mod crash_log;
 pub mod data_dir_migration;
 pub mod download;

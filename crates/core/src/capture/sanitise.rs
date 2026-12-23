@@ -436,6 +436,8 @@ fn decodes_to_chat(ty: u16, after_prefix: &[u8]) -> bool {
         FrameKind::State => false,
         // Returns stay blanked: the sanitiser does not read them.
         FrameKind::Return(_) => false,
+        // A conversation change holds names and IDs, not a line: blanked like a Return.
+        FrameKind::ConversationChanged => false,
     })
 }
 
@@ -842,7 +844,9 @@ fn decode_lines(text: &str) -> Vec<ChatMessage> {
             let events = match frame.kind {
                 FrameKind::Live => parsing_pipeline(&frame.root),
                 FrameKind::History => history_pipeline(&frame.root),
-                FrameKind::State | FrameKind::Return(_) => Vec::new(),
+                FrameKind::State | FrameKind::Return(_) | FrameKind::ConversationChanged => {
+                    Vec::new()
+                }
             };
             out.extend(events.into_iter().map(|Port5003Event::Chat(chat)| chat));
         }
@@ -1204,7 +1208,10 @@ mod tests {
             })
             .filter_map(|action| match action {
                 PipelineAction::EmitNewMessage(chat, _, _) => Some(chat),
-                PipelineAction::UpdateBlockedMessage(_) | PipelineAction::OwnPlayer(..) => None,
+                PipelineAction::UpdateBlockedMessage(_)
+                | PipelineAction::OwnPlayer(..)
+                | PipelineAction::Conversation(_)
+                | PipelineAction::OwnUid(_) => None,
             })
             .collect()
     }

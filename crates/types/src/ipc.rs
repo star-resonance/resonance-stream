@@ -8,9 +8,9 @@
 //! field, a command or an event is a protocol change.
 
 use crate::{
-    AppConfig, ChatMessage, ClickThroughHoldKey, DictionaryStatus, FavoritesState, FolderStatus,
-    GuildRelayStatePayload, NetworkInterface, PopupKind, RubySpan, SendChatChannel, ServiceStates,
-    SystemMessage, UpdateCheckResult, UpdateTarget, WindowRect,
+    AppConfig, ChatMessage, ClickThroughHoldKey, ConversationList, DictionaryStatus,
+    FavoritesState, FolderStatus, GuildRelayStatePayload, NetworkInterface, PopupKind, RubySpan,
+    SendChatChannel, ServiceStates, SystemMessage, UpdateCheckResult, UpdateTarget, WindowRect,
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -106,6 +106,8 @@ commands! {
     GetServiceStates = "get_service_states" {} -> ServiceStates;
     /// The guild relay's last status; Off when the relay never started.
     GetGuildRelayState = "get_guild_relay_state" {} -> GuildRelayStatePayload;
+    /// The whisper conversations of every character seen, each list in order; no message text.
+    GetConversations = "get_conversations" {} -> Vec<ConversationList>;
     AnnotateFurigana = "annotate_furigana" { texts: Vec<String> } -> Vec<Vec<RubySpan>>;
     /// A line for the system log from the ui. `level` is a `SystemLogLevel` as it serializes.
     UiSystemMessage = "ui_system_message" { level: String, source: String, message: String } -> ();
@@ -163,9 +165,11 @@ pub mod event {
     pub const TRAY_TOGGLE_CLICK_THROUGH: &str = "tray-toggle-click-through";
     /// The guild relay's status changed; the payload is a `GuildRelayStatePayload`.
     pub const GUILD_RELAY_STATE: &str = "guild-relay-state";
+    /// One character's conversations changed; the payload is its whole `ConversationList`.
+    pub const CONVERSATIONS_CHANGED: &str = "conversations-changed";
 
     /// Every event above.
-    pub const ALL: [&str; 14] = [
+    pub const ALL: [&str; 15] = [
         CHAT_MESSAGE_UPDATE,
         SNIFFER_STATE,
         TRANSLATOR_STATE,
@@ -180,6 +184,7 @@ pub mod event {
         TRAY_TOGGLE_ALWAYS_ON_TOP,
         TRAY_TOGGLE_CLICK_THROUGH,
         GUILD_RELAY_STATE,
+        CONVERSATIONS_CHANGED,
     ];
 }
 
@@ -424,7 +429,7 @@ mod tests {
     fn the_backend_registers_exactly_the_commands_listed_here() {
         let listed: BTreeSet<String> = COMMAND_NAMES.iter().map(|n| n.to_string()).collect();
         let registered = registered_commands();
-        assert_eq!(registered.len(), 48, "{registered:?}");
+        assert_eq!(registered.len(), 49, "{registered:?}");
         assert_eq!(listed, registered);
     }
 
@@ -447,6 +452,7 @@ mod tests {
                 "tray-toggle-always-on-top",
                 "tray-toggle-click-through",
                 "guild-relay-state",
+                "conversations-changed",
             ]
         );
     }

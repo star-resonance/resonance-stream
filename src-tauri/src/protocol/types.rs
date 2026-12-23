@@ -25,6 +25,8 @@ pub struct AppState {
     pub metadata_lock: Mutex<()>,
     pub chat_history: Mutex<ChatHistory>,
     pub system_history: Mutex<VecDeque<SystemMessage>>,
+    /// The whisper conversations and when their file (`friends.json`) is due (`io/friends.rs`).
+    pub conversations: Mutex<resonance_core::conversations::Store>,
     pub next_pid: AtomicU64,
     pub nickname_cache: Mutex<HashMap<String, String>>,
     /// Swapped whole when the dictionary is synced or edited; the translator

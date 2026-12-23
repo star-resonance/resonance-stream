@@ -16,6 +16,9 @@ pub fn clear_history(app: &AppHandle) {
     // 1. Clear Game Chat
     state.chat_history.lock().clear();
 
+    // The conversations the capture learned are chat history too (the file and the windows' lists).
+    crate::io::friends::clear(app);
+
     // 2. Clear System Logs (Optional, but good for a full reset)
     state.system_history.lock().clear();
 }
@@ -40,6 +43,16 @@ pub fn chat_history(app: &AppHandle) -> Vec<ChatMessage> {
     let state = app.state::<AppState>();
     let history = state.chat_history.lock();
     history.values().cloned().collect()
+}
+
+#[tauri::command]
+pub fn get_conversations(app: AppHandle) -> Vec<resonance_types::ConversationList> {
+    conversations(&app)
+}
+
+/// The whisper conversations of every character seen, each list in order; no message text.
+pub fn conversations(app: &AppHandle) -> Vec<resonance_types::ConversationList> {
+    crate::io::friends::lists(app)
 }
 
 #[tauri::command]
