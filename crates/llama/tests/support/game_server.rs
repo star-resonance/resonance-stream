@@ -49,6 +49,7 @@ pub enum Channel {
     Party,
     Guild,
     Beginner,
+    Friend,
 }
 
 impl Channel {
@@ -58,6 +59,7 @@ impl Channel {
             Channel::Local => 2,
             Channel::Party => 3,
             Channel::Guild => 4,
+            Channel::Friend => 5,
             Channel::Beginner => 9,
         }
     }
@@ -69,6 +71,7 @@ impl Channel {
             Channel::Party => "PARTY",
             Channel::Guild => "GUILD",
             Channel::Beginner => "BEGINNER",
+            Channel::Friend => "FRIEND",
         }
     }
 }

@@ -40,16 +40,19 @@ pub enum Channel {
     Party,
     Guild,
     Beginner,
+    /// Private (friend) chat, game code 5. Never saved to disk.
+    Friend,
 }
 
 impl Channel {
     /// Every channel, in the order the tabs and the custom-tab menu list them.
-    pub const ALL: [Channel; 5] = [
+    pub const ALL: [Channel; 6] = [
         Channel::World,
         Channel::Guild,
         Channel::Party,
         Channel::Local,
         Channel::Beginner,
+        Channel::Friend,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -59,6 +62,7 @@ impl Channel {
             Channel::Party => "PARTY",
             Channel::Guild => "GUILD",
             Channel::Beginner => "BEGINNER",
+            Channel::Friend => "FRIEND",
         }
     }
 
@@ -70,6 +74,7 @@ impl Channel {
             Channel::Party => "파티",
             Channel::Local => "로컬",
             Channel::Beginner => "초보자",
+            Channel::Friend => "친구",
         }
     }
 
@@ -89,13 +94,14 @@ impl Channel {
     }
 
     /// The channel for the number the game sends: 1 world, 2 local, 3 party,
-    /// 4 guild, 9 beginner; `None` for a number the game has no channel for.
+    /// 4 guild, 5 friend, 9 beginner; `None` for a number the game has no channel for.
     pub fn known_code(code: u64) -> Option<Self> {
         match code {
             1 => Some(Channel::World),
             2 => Some(Channel::Local),
             3 => Some(Channel::Party),
             4 => Some(Channel::Guild),
+            5 => Some(Channel::Friend),
             9 => Some(Channel::Beginner),
             _ => None,
         }
@@ -838,11 +844,16 @@ pub fn default_tab_limit(key: &str) -> usize {
 /// (which have no input of their own) at 1000.
 /// The tabs the nav bar shows when the user has not changed them, by the
 /// label `config.json` stores them under (as `active_tab`): every tab but
-/// the system tab, in the bar's order.
+/// the system tab, in the bar's order. There is no plain 친구 tab.
 pub fn default_nav_tabs() -> Vec<String> {
     [ALL_TAB, CUSTOM_TAB]
         .into_iter()
-        .chain(Channel::ALL.map(Channel::label))
+        .chain(
+            Channel::ALL
+                .into_iter()
+                .filter(|&channel| channel != Channel::Friend)
+                .map(Channel::label),
+        )
         .map(str::to_string)
         .collect()
 }
@@ -958,6 +969,7 @@ mod tests {
             (Channel::Party, "PARTY"),
             (Channel::Guild, "GUILD"),
             (Channel::Beginner, "BEGINNER"),
+            (Channel::Friend, "FRIEND"),
         ] {
             assert_eq!(serde_json::to_value(channel).unwrap(), name);
             assert_eq!(
@@ -978,6 +990,7 @@ mod tests {
             Channel::Party,
             Channel::Guild,
             Channel::Beginner,
+            Channel::Friend,
         ] {
             assert_eq!(default_channel_limit(channel), 1000, "{channel:?}");
         }
@@ -1025,8 +1038,9 @@ mod tests {
         // world in `from_code`.
         assert_eq!(Channel::known_code(1), Some(Channel::World));
         assert_eq!(Channel::known_code(9), Some(Channel::Beginner));
-        assert_eq!(Channel::known_code(5), None);
-        assert_eq!(Channel::from_code(5), Channel::World);
+        assert_eq!(Channel::known_code(5), Some(Channel::Friend));
+        assert_eq!(Channel::known_code(6), None);
+        assert_eq!(Channel::from_code(6), Channel::World);
     }
 
     #[test]
@@ -1056,6 +1070,7 @@ mod tests {
             (Channel::Party, "파티"),
             (Channel::Local, "로컬"),
             (Channel::Beginner, "초보자"),
+            (Channel::Friend, "친구"),
         ] {
             assert_eq!(channel.label(), label);
             assert_eq!(Channel::from_label(label), Some(channel));
@@ -1075,10 +1090,13 @@ mod tests {
 
     #[test]
     fn every_channel_is_listed_once() {
-        assert_eq!(Channel::ALL.len(), 5);
+        assert_eq!(Channel::ALL.len(), 6);
         let names: Vec<_> = Channel::ALL.iter().map(|c| c.as_str()).collect();
         // The order the tabs and the custom-tab menu list them in.
-        assert_eq!(names, ["WORLD", "GUILD", "PARTY", "LOCAL", "BEGINNER"]);
+        assert_eq!(
+            names,
+            ["WORLD", "GUILD", "PARTY", "LOCAL", "BEGINNER", "FRIEND"]
+        );
         assert_eq!(Channel::default(), Channel::World);
         assert_eq!(Channel::Guild.to_string(), "GUILD");
     }
@@ -1491,6 +1509,7 @@ mod tests {
             default_nav_tabs(),
             ["전체", "커스텀", "월드", "길드", "파티", "로컬", "초보자"]
         );
+        assert!(!default_nav_tabs().contains(&"친구".to_string()));
     }
 
     #[test]

@@ -63,7 +63,10 @@ impl Tab {
             ALL_TAB => Some(Tab::All),
             CUSTOM_TAB => Some(Tab::Custom),
             SYSTEM_TAB => Some(Tab::System),
-            other => Channel::from_label(other).map(Tab::Channel),
+            // There is no plain 친구 tab (the friend tabs come later).
+            other => Channel::from_label(other)
+                .filter(|&channel| channel != Channel::Friend)
+                .map(Tab::Channel),
         }
     }
 
@@ -104,6 +107,7 @@ impl Tab {
             Tab::Channel(Channel::Party) => "bg-sky-500",
             Tab::Channel(Channel::Local) => "bg-base-content/30",
             Tab::Channel(Channel::Beginner) => "bg-amber-500",
+            Tab::Channel(Channel::Friend) => "bg-pink-500",
         }
     }
 
@@ -685,6 +689,10 @@ mod tests {
         assert_eq!(Tab::from_label("길드"), Tab::Channel(Channel::Guild));
         assert_eq!(Tab::from_label("월드"), Tab::Channel(Channel::World));
         assert_eq!(Tab::from_label("초보자"), Tab::Channel(Channel::Beginner));
+        // 친구 is a channel but has no tab of its own: an old config naming it falls back.
+        assert_eq!(Tab::parse("친구"), None);
+        assert_eq!(Tab::from_label("친구"), Tab::Channel(Channel::World));
+        assert!(!Tab::nav(true).iter().any(|t| t.label() == "친구"));
         assert_eq!(
             Tab::from_label("anything else"),
             Tab::Channel(Channel::World)

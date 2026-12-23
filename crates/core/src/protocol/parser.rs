@@ -406,6 +406,7 @@ mod tests {
             (3, Channel::Party),
             (4, Channel::Guild),
             (1, Channel::World),
+            (5, Channel::Friend),
             (9, Channel::Beginner),
         ] {
             let events = history_pipeline(&history_root(code, &[entry(1, 5, "Bob", 10, "x")]));
@@ -423,7 +424,7 @@ mod tests {
             (3, Channel::Party),
             (4, Channel::Guild),
             (9, Channel::Beginner),
-            (5, Channel::Guild), // unknown: keeps the root's channel
+            (6, Channel::Guild), // unknown: keeps the root's channel
         ] {
             let block = [0x1A, 0x02, b'h', b'i', 0x10, code];
             let raw = SplitPayload {
@@ -959,6 +960,6 @@ mod tests {
         assert_eq!((hash, chats), (PINNED_HASH, PINNED_CHATS));
     }
 
-    const PINNED_HASH: u64 = 13_176_807_060_477_942_504; // W6: chunk payload before its type keeps its text; one channel-code table; EMO-1: a sticker's ID is its text, so a sticker without text is a chat
+    const PINNED_HASH: u64 = 13_593_548_109_066_695_931; // W6: chunk payload before its type keeps its text; one channel-code table; EMO-1: a sticker's ID is its text, so a sticker without text is a chat; FRD-1: code 5 is the friend channel
     const PINNED_CHATS: usize = 28_338;
 }
