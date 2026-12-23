@@ -1,0 +1,49 @@
+---
+source: crates/core/tests/golden_text.rs
+assertion_line: 333
+expression: table
+---
+line:  "w"
+reply: Some("ㅋ")
+
+line:  "wwww"
+reply: Some("ㅋㅋㅋㅋ")
+
+line:  "ｗｗｗ"
+reply: Some("ㅋㅋㅋ")
+
+line:  "草"
+reply: Some("ㅋㅋㅋ")
+
+line:  "草。"
+reply: Some("ㅋㅋㅋ")
+
+line:  "（笑）"
+reply: Some("ㅋㅋㅋ")
+
+line:  "草草草wwww"
+reply: Some("ㅋㅋㅋㅋㅋㅋㅋㅋㅋㅋㅋㅋ")
+
+line:  "wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww"
+reply: Some("ㅋㅋㅋㅋㅋㅋㅋㅋㅋㅋㅋㅋ")
+
+line:  "草ありがとう"
+reply: None
+
+line:  "wwwまたね"
+reply: None
+
+line:  "[P0]草"
+reply: None
+
+line:  "[1]草"
+reply: None
+
+line:  "888"
+reply: None
+
+line:  "ㅋㅋㅋ"
+reply: None
+
+line:  "！！"
+reply: None
