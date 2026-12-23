@@ -9,6 +9,7 @@
 //! never go down, except when a new list replaces them.
 
 use crate::protocol::conversations::{Change, Entry, ReadMark};
+use crate::protocol::world::Social;
 use resonance_types::{Conversation, ConversationList};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -16,6 +17,10 @@ use std::time::{Duration, Instant};
 
 /// Most conversations kept for one character (a placeholder, not Kade's number).
 pub const MAX_PER_CHARACTER: usize = 500;
+/// How long a name that arrives before its conversation waits for it to join (a placeholder: 60 s).
+pub const SOCIAL_WAIT: Duration = Duration::from_secs(60);
+/// Most names waiting for a conversation (a placeholder).
+pub const MAX_WAITING: usize = 64;
 /// The shortest time between two writes of the file (a placeholder).
 pub const SAVE_EVERY: Duration = Duration::from_secs(5);
 const FILE_VERSION: u64 = 1;
@@ -27,6 +32,9 @@ struct Stored {
     last_time: u64,
     read_id: Option<u64>,
     pinned: bool,
+    /// From the world connection; kept in memory only, never written to the file.
+    level: Option<u32>,
+    online: Option<bool>,
 }
 
 type Character = BTreeMap<u64, Stored>;
@@ -69,6 +77,8 @@ pub enum Input {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Book {
     characters: BTreeMap<u64, Character>,
+    /// Names of people not in any conversation yet, and when they came.
+    waiting: Vec<(Social, Instant)>,
 }
 
 /// The order of a character's conversations: pinned, newest message, ID.
@@ -146,6 +156,8 @@ impl Book {
                         last_time: latest.map_or(0, |l| l.time),
                         read_id: entry.read_id,
                         pinned: entry.pinned,
+                        level: old.get(&entry.friend).and_then(|o| o.level),
+                        online: old.get(&entry.friend).and_then(|o| o.online),
                     },
                 );
             }
@@ -223,6 +235,56 @@ impl Book {
         })
     }
 
+    /// What the world connection says about one person: the name, level and online state go to
+    /// every character that has them in its conversations. Someone in none of them is kept
+    /// for [`SOCIAL_WAIT`] in case a conversation with them joins (see [`settle`](Self::settle)),
+    /// then forgotten. Whether the book changed.
+    pub fn apply_social(&mut self, social: &Social, now: Instant) -> bool {
+        let owners: Vec<u64> = self
+            .characters
+            .iter()
+            .filter(|(_, c)| c.contains_key(&social.id))
+            .map(|(own, _)| *own)
+            .collect();
+        if owners.is_empty() {
+            self.waiting.retain(|(s, at)| {
+                s.id != social.id && now.saturating_duration_since(*at) < SOCIAL_WAIT
+            });
+            if self.waiting.len() >= MAX_WAITING {
+                self.waiting.remove(0);
+            }
+            self.waiting.push((social.clone(), now));
+            return false;
+        }
+        let mut changed = false;
+        for own in owners {
+            changed |= self.change(own, |character| {
+                if let Some(stored) = character.get_mut(&social.id) {
+                    stored.name = Some(social.name.clone());
+                    stored.level = social.level.or(stored.level);
+                    stored.online = Some(social.online);
+                }
+            });
+        }
+        changed
+    }
+
+    /// Hands the waiting names to conversations that have joined since, and forgets the ones
+    /// that waited too long. Whether the book changed.
+    pub fn settle(&mut self, now: Instant) -> bool {
+        self.waiting
+            .retain(|(_, at)| now.saturating_duration_since(*at) < SOCIAL_WAIT);
+        let mut changed = false;
+        for (social, at) in std::mem::take(&mut self.waiting) {
+            if self.characters.values().any(|c| c.contains_key(&social.id)) {
+                changed |= self.apply_social(&social, at);
+            } else {
+                self.waiting.push((social, at));
+            }
+        }
+        changed
+    }
+
     /// Applies what the capture learned; whether the book changed.
     pub fn apply(&mut self, update: &Update) -> bool {
         let own = update.own;
@@ -265,7 +327,8 @@ impl Book {
                             last_time: s.last_time,
                             read_id: s.read_id,
                             pinned: s.pinned,
-                            online: None,
+                            online: s.online,
+                            level: s.level,
                             blocked: is_blocked(friend),
                         }
                     })
@@ -328,6 +391,7 @@ impl Book {
                         last_time: row["lastTime"].as_u64().ok_or("no time")?,
                         read_id: row["readId"].as_u64(),
                         pinned: row["pinned"].as_bool().ok_or("no pinned")?,
+                        ..Stored::default()
                     },
                 );
             }
@@ -431,6 +495,131 @@ mod tests {
             ],
         );
         book
+    }
+
+    fn social(id: u64, name: &str, level: u32, online: bool) -> Social {
+        Social {
+            id,
+            name: name.into(),
+            level: Some(level),
+            online,
+        }
+    }
+
+    #[test]
+    fn a_name_level_and_online_state_reach_the_conversation() {
+        let mut book = sample();
+        let t = Instant::now();
+        assert!(book.apply_social(&social(22, "Amber", 60, true), t));
+        let c = conv(&book, 10, 22);
+        assert_eq!(c.name.as_deref(), Some("Amber"));
+        assert_eq!((c.level, c.online), (Some(60), Some(true)));
+        // Nothing else of the conversation moved.
+        assert_eq!((c.last_id, c.pinned), (0, false));
+        assert_eq!(conv(&book, 10, 20).online, None);
+    }
+
+    #[test]
+    fn a_friend_going_from_offline_to_online_is_a_change_and_the_same_state_is_not() {
+        let mut book = sample();
+        let t = Instant::now();
+        assert!(book.apply_social(&social(20, "Amber", 60, false), t));
+        assert_eq!(conv(&book, 10, 20).online, Some(false));
+        assert!(!book.apply_social(&social(20, "Amber", 60, false), t));
+        assert!(book.apply_social(&social(20, "Amber", 60, true), t));
+        assert_eq!(conv(&book, 10, 20).online, Some(true));
+    }
+
+    #[test]
+    fn the_world_name_replaces_a_name_read_from_a_message() {
+        let mut book = sample();
+        assert_eq!(conv(&book, 10, 20).name.as_deref(), Some("name20"));
+        book.apply_social(&social(20, "Amber", 60, true), Instant::now());
+        assert_eq!(conv(&book, 10, 20).name.as_deref(), Some("Amber"));
+    }
+
+    #[test]
+    fn a_person_in_every_character_s_list_is_updated_in_each() {
+        let mut book = sample();
+        book.apply_list(11, &[entry(20, None, false, None)]);
+        assert!(book.apply_social(&social(20, "Amber", 60, true), Instant::now()));
+        assert_eq!(conv(&book, 10, 20).online, Some(true));
+        assert_eq!(conv(&book, 11, 20).online, Some(true));
+    }
+
+    #[test]
+    fn a_person_not_in_the_list_is_not_kept() {
+        let mut book = sample();
+        let t = Instant::now();
+        assert!(!book.apply_social(&social(99, "Stranger", 5, true), t));
+        assert_eq!(friends(&book, 10), vec![21, 20, 22]);
+        assert!(!book.to_json().contains("Stranger"));
+        // Too late: the conversation joins after the wait.
+        book.apply_line(Line {
+            own: 10,
+            friend: 99,
+            number: 1,
+            time: 5,
+            friend_name: None,
+            from_me: true,
+        });
+        book.settle(t + SOCIAL_WAIT + Duration::from_secs(1));
+        assert_eq!(conv(&book, 10, 99).name, None);
+        assert_eq!(conv(&book, 10, 99).online, None);
+    }
+
+    #[test]
+    fn a_person_who_joins_within_the_wait_gets_the_name() {
+        let mut book = sample();
+        let t = Instant::now();
+        assert!(!book.apply_social(&social(99, "Birch", 5, true), t));
+        book.apply_line(Line {
+            own: 10,
+            friend: 99,
+            number: 1,
+            time: 5,
+            friend_name: None,
+            from_me: true,
+        });
+        assert!(book.settle(t + Duration::from_secs(59)));
+        let c = conv(&book, 10, 99);
+        assert_eq!(c.name.as_deref(), Some("Birch"));
+        assert_eq!((c.level, c.online), (Some(5), Some(true)));
+        // Used once: a second settle changes nothing.
+        assert!(!book.settle(t + Duration::from_secs(59)));
+    }
+
+    #[test]
+    fn the_waiting_names_are_few() {
+        let mut book = Book::new();
+        let t = Instant::now();
+        for id in 100..100 + (MAX_WAITING as u64) * 3 {
+            book.apply_social(&social(id, "x", 1, true), t);
+        }
+        assert_eq!(book.waiting.len(), MAX_WAITING);
+    }
+
+    #[test]
+    fn a_new_list_keeps_the_level_and_the_online_state() {
+        let mut book = sample();
+        book.apply_social(&social(20, "Amber", 60, true), Instant::now());
+        book.apply_list(10, &[entry(20, Some(4), false, None)]);
+        let c = conv(&book, 10, 20);
+        assert_eq!(
+            (c.name.as_deref(), c.level, c.online),
+            (Some("Amber"), Some(60), Some(true))
+        );
+    }
+
+    #[test]
+    fn online_and_level_are_never_written_to_the_file() {
+        let mut book = sample();
+        book.apply_social(&social(20, "Amber", 60, true), Instant::now());
+        let json = book.to_json();
+        assert!(json.contains("Amber"));
+        assert!(!json.contains("online") && !json.contains("level"));
+        let again = Book::from_json(&json).unwrap();
+        assert_eq!(conv(&again, 10, 20).online, None);
     }
 
     #[test]
