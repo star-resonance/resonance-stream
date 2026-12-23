@@ -217,7 +217,7 @@ def decode_chat_frame(frame: bytes) -> dict | None:
         return None
     root_len, at = _varint(frame, 23)
     chat = {"channel": "WORLD", "nickname": "", "uid": 0, "level": 0, "message": ""}
-    names = {1: "WORLD", 2: "LOCAL", 3: "PARTY", 4: "GUILD", 9: "BEGINNER"}
+    names = {1: "WORLD", 2: "LOCAL", 3: "PARTY", 4: "GUILD", 5: "FRIEND", 9: "BEGINNER"}
     for number, value in _fields(frame[at:at + root_len]):
         if number == 1 and isinstance(value, int):
             chat["channel"] = names.get(value, "WORLD")

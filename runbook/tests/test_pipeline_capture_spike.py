@@ -65,13 +65,13 @@ def test_chat_sent_to_port_5003_arrives_as_packet_events(env, tmp_path):
     assert rec.summary()["fail"] == 0, rec.report()
     assert got["CS-loopback-bind"].status == "pass"
     assert got["CS-loopback"].status == "pass", rec.report()
-    assert "6 of 6 lines arrived" in got["CS-loopback"].evidence  # the sample's 8 lines minus the two with emotes
+    assert "7 of 7 lines arrived" in got["CS-loopback"].evidence  # the sample's 9 lines minus the two with emotes
 
 
 def test_a_capture_that_loses_chat_is_caught(env, tmp_path, monkeypatch):
     monkeypatch.setenv("FAKE_APP_SNIFF_BUG", "drop-after-2")
     rec, got = run(env, tmp_path)
-    assert got["CS-loopback"].status == "fail" and "2 of 6 lines arrived" in got["CS-loopback"].evidence, rec.report()
+    assert got["CS-loopback"].status == "fail" and "2 of 7 lines arrived" in got["CS-loopback"].evidence, rec.report()
 
 
 def test_an_app_whose_sniffer_never_starts_fails_the_bind_row_and_goes_no_further(env, tmp_path, monkeypatch):
