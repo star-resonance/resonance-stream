@@ -15,6 +15,7 @@ fn channel_code(channel: Channel) -> u64 {
         Channel::Local => 2,
         Channel::Party => 3,
         Channel::Guild => 4,
+        Channel::Friend => 5,
         Channel::Beginner => 9,
     }
 }

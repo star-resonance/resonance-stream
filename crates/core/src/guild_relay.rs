@@ -758,6 +758,13 @@ mod tests {
             },
             Origin::Live,
         );
+        relay.on_line(
+            &ChatMessage {
+                channel: Channel::Friend,
+                ..line(1, 16, "friend")
+            },
+            Origin::Live,
+        );
         relay.on_line(&line(0, 13, "no uid"), Origin::Live);
         relay.on_line(&line(1, 0, "no time"), Origin::Live);
         relay.on_line(

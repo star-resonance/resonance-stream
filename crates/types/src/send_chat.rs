@@ -54,7 +54,7 @@ impl SendChatChannel {
             Channel::Guild => Some(SendChatChannel::Guild),
             Channel::Party => Some(SendChatChannel::Party),
             Channel::Local => Some(SendChatChannel::Say),
-            Channel::Beginner => None,
+            Channel::Beginner | Channel::Friend => None,
         }
     }
 }
@@ -196,11 +196,12 @@ mod tests {
             Some(SendChatChannel::Say)
         );
         assert_eq!(SendChatChannel::from_channel(Channel::Beginner), None);
+        assert_eq!(SendChatChannel::from_channel(Channel::Friend), None);
         let none: Vec<_> = Channel::ALL
             .into_iter()
             .filter(|&c| SendChatChannel::from_channel(c).is_none())
             .collect();
-        assert_eq!(none, [Channel::Beginner]);
+        assert_eq!(none, [Channel::Beginner, Channel::Friend]);
     }
 
     #[test]

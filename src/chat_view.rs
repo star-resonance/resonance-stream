@@ -63,7 +63,10 @@ impl Tab {
             ALL_TAB => Some(Tab::All),
             CUSTOM_TAB => Some(Tab::Custom),
             SYSTEM_TAB => Some(Tab::System),
-            other => Channel::from_label(other).map(Tab::Channel),
+            // There is no plain 친구 tab (the friend tabs come later).
+            other => Channel::from_label(other)
+                .filter(|&channel| channel != Channel::Friend)
+                .map(Tab::Channel),
         }
     }
 
@@ -104,6 +107,7 @@ impl Tab {
             Tab::Channel(Channel::Party) => "bg-sky-500",
             Tab::Channel(Channel::Local) => "bg-base-content/30",
             Tab::Channel(Channel::Beginner) => "bg-amber-500",
+            Tab::Channel(Channel::Friend) => "bg-pink-500",
         }
     }
 
@@ -685,6 +689,10 @@ mod tests {
         assert_eq!(Tab::from_label("길드"), Tab::Channel(Channel::Guild));
         assert_eq!(Tab::from_label("월드"), Tab::Channel(Channel::World));
         assert_eq!(Tab::from_label("초보자"), Tab::Channel(Channel::Beginner));
+        // 친구 is a channel but has no tab of its own: an old config naming it falls back.
+        assert_eq!(Tab::parse("친구"), None);
+        assert_eq!(Tab::from_label("친구"), Tab::Channel(Channel::World));
+        assert!(!Tab::nav(true).iter().any(|t| t.label() == "친구"));
         assert_eq!(
             Tab::from_label("anything else"),
             Tab::Channel(Channel::World)
@@ -899,6 +907,32 @@ mod tests {
         assert!(!f.matches(&msg(Channel::World, 5, "a", "hi")));
         assert!(f.matches(&msg(Channel::World, 10, "a", "hi")));
         assert!(f.matches(&msg(Channel::Party, 1, "a", "hi")));
+    }
+
+    #[test]
+    fn an_old_config_naming_the_friend_tab_falls_back_like_an_unknown_label() {
+        let nav = vec!["전체".to_string(), "친구".to_string()];
+        assert_eq!(shown_tabs(&nav, false), [Tab::All]);
+        assert!(!hidden_tabs(&nav).iter().any(|t| t.label() == "친구"));
+        assert_eq!(Tab::from_label("친구"), Tab::Channel(Channel::World));
+    }
+
+    #[test]
+    fn a_friend_line_shows_in_all_not_in_world_and_in_custom_only_when_chosen() {
+        let friend = msg(Channel::Friend, 0, "a", "hi");
+        // The minimum level mutes world chat only: a friend line at level 0 stays.
+        assert!(ChatFilter::new(Tab::All, &[], 10, "").matches(&friend));
+        assert!(!ChatFilter::new(Tab::Channel(Channel::World), &[], 0, "").matches(&friend));
+        let chosen = vec!["FRIEND".to_string()];
+        let other = vec!["WORLD".to_string(), "GUILD".to_string()];
+        assert!(ChatFilter::new(Tab::Custom, &chosen, 0, "").matches(&friend));
+        assert!(!ChatFilter::new(Tab::Custom, &other, 0, "").matches(&friend));
+        let mut v = TabViews::default();
+        let l = HashMap::new();
+        v.add(1, Channel::Friend, &chosen, &l);
+        assert_eq!(v.pids(ALL_TAB).collect::<Vec<_>>(), [1]);
+        assert_eq!(v.pids(CUSTOM_TAB).collect::<Vec<_>>(), [1]);
+        assert_eq!(v.pids("WORLD").count(), 0);
     }
 
     #[test]

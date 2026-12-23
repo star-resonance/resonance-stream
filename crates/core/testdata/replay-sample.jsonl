@@ -1,5 +1,5 @@
 # A sample for --replay-chat: one JSON object per line, "text" is required.
-# delay_ms: wait this long after the previous line (default 0). channel: WORLD, GUILD, PARTY, LOCAL, BEGINNER (default WORLD).
+# delay_ms: wait this long after the previous line (default 0). channel: WORLD, GUILD, PARTY, LOCAL, BEGINNER, FRIEND (default WORLD).
 # nickname, uid, class_id, level, timestamp, sequence_id are optional. level matters: the app hides WORLD chat from senders
 # below its minimum level (default 1), and a replayed line says level 0 unless told otherwise. Blank lines and lines starting with # are skipped.
 {"delay_ms": 0, "channel": "WORLD", "nickname": "ミナト", "level": 60, "text": "こんにちは、よろしくお願いします！"}
@@ -10,3 +10,4 @@
 {"delay_ms": 600, "channel": "WORLD", "nickname": "ミナト", "level": 60, "text": "emojiPic=9"}
 {"delay_ms": 2000, "channel": "BEGINNER", "nickname": "ゆう", "level": 60, "text": "初心者です。どこでレベル上げすればいいですか？"}
 {"delay_ms": 1000, "channel": "WORLD", "nickname": "Kenji", "level": 60, "text": "Hello from an English speaker"}
+{"delay_ms": 700, "channel": "FRIEND", "nickname": "ハル", "level": 60, "text": "今夜、一緒にダンジョン行かない？"}

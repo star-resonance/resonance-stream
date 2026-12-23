@@ -9,11 +9,11 @@ from runbook import replay  # noqa: E402
 SAMPLE = Path(__file__).resolve().parents[2] / "crates" / "core" / "testdata" / "replay-sample.jsonl"
 
 
-def test_the_shipped_sample_has_eight_lines_over_about_ten_seconds():
+def test_the_shipped_sample_has_nine_lines_over_about_ten_seconds():
     entries = replay.parse_sample(SAMPLE.read_text(encoding="utf-8"))
-    assert len(entries) == 8
+    assert len(entries) == 9
     assert 10 < replay.total_seconds(entries) < 15
-    assert set(replay.by_channel(entries)) == {"WORLD", "GUILD", "PARTY", "LOCAL", "BEGINNER"}
+    assert set(replay.by_channel(entries)) == {"WORLD", "GUILD", "PARTY", "LOCAL", "BEGINNER", "FRIEND"}
 
 
 def test_a_line_without_text_is_named():
@@ -21,13 +21,13 @@ def test_a_line_without_text_is_named():
         replay.parse_sample('{"text": "a"}\n{"channel": "WORLD"}')
 
 
-LOG_OK = """[2026-10-05T08:00:00Z INFO] [Replay] Replaying 8 chat lines from C:\\x.jsonl
+LOG_OK = """[2026-10-05T08:00:00Z INFO] [Replay] Replaying 9 chat lines from C:\\x.jsonl
 [2026-10-05T08:00:12Z INFO] [Replay] Replay finished
 """
 
 
 def test_a_good_log():
-    r = replay.log_report(LOG_OK, 8)
+    r = replay.log_report(LOG_OK, 9)
     assert r["count_ok"] and r["finished"] and not r["problems"]
 
 

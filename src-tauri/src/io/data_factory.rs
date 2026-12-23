@@ -53,17 +53,12 @@ impl Datasets {
     }
 }
 
-/// Is `channel` archived? (Channels can be switched off per tab, right-click
+/// Is `channel` archived? Never friend chat. (Channels can be switched off per tab, right-click
 /// menu; the translator path asks too, so a translated message of a
 /// switched-off channel is not written either.)
 pub fn archives_channel(app: &AppHandle, channel: Channel) -> bool {
     app.try_state::<crate::AppState>().is_none_or(|state| {
-        !state
-            .config
-            .read()
-            .archive_ignored_channels
-            .iter()
-            .any(|c| c == channel.as_str())
+        resonance_core::history::is_archived(channel, &state.config.read().archive_ignored_channels)
     })
 }
 

@@ -7,7 +7,7 @@ use crate::protocol::parser::{history_pipeline, parsing_pipeline, Port5003Event}
 use crate::protocol::rpc_return::RpcReturn;
 use crate::text::normalize_emotes;
 use etherparse::{NetHeaders, PacketHeaders, TransportHeader};
-use resonance_types::ChatMessage;
+use resonance_types::{Channel, ChatMessage};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
@@ -248,7 +248,10 @@ impl ChatPipeline {
             };
             for event in events {
                 // Guard clause for the event loop using let-else
-                let Port5003Event::Chat(chat) = event;
+                let Port5003Event::Chat(mut chat) = event;
+                if chat.channel == Channel::Friend {
+                    chat.own_uid = self.roster.own_uid_of(local).unwrap_or(0);
+                }
                 if origin == Origin::Live {
                     if let Some(ms) = Some(chat.timestamp)
                         .filter(|t| *t != 0)
@@ -760,6 +763,146 @@ mod tests {
                 ("replayed".to_string(), Origin::Replay),
             ]
         );
+    }
+
+    // ---- friend lines ----
+
+    /// A live frame on channel `channel`: `{ 1: channel, 2: { 1: seq, 2: { 1: uid }, 3: 5,
+    /// 4: { 3: text [, 2: target] } } }`.
+    fn live_segment(channel: u8, seq: u8, uid: u8, target: Option<u8>, text: &str) -> Vec<u8> {
+        let mut block = vec![0x1A, text.len() as u8];
+        block.extend_from_slice(text.as_bytes());
+        if let Some(target) = target {
+            block.extend([0x10, target]);
+        }
+        let chat = [
+            vec![0x08, seq, 0x12, 2, 0x08, uid, 0x18, 5],
+            pb_msg(4, &block),
+        ]
+        .concat();
+        let root = [vec![0x08, channel], pb_msg(2, &chat)].concat();
+        frame(&pb_msg(1, &root))
+    }
+
+    /// Everything a client's packets said, in order, through one pipeline.
+    fn feed_all(
+        pipeline: &mut ChatPipeline,
+        client: Endpoint,
+        segments: &[Vec<u8>],
+    ) -> Vec<PipelineAction> {
+        let mut seq = 1_000u32;
+        let mut out = Vec::new();
+        for seg in segments {
+            let packet = tcp_from_5003_to(client.addr, client.port, seq, seg);
+            seq = seq.wrapping_add(seg.len() as u32);
+            out.extend(pipeline.feed_network_packet(&packet, |_| false, || 1, || {}));
+        }
+        out
+    }
+
+    fn friend_lines(actions: Vec<PipelineAction>) -> Vec<ChatMessage> {
+        actions
+            .into_iter()
+            .filter_map(|a| match a {
+                PipelineAction::EmitNewMessage(chat, _, _) => Some(chat),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_friend_line_carries_the_connections_own_id_and_names_its_friend() {
+        let mut pipeline = ChatPipeline::new();
+        let got = friend_lines(feed_all(
+            &mut pipeline,
+            single_client(),
+            &[
+                own_record_frame(10, None),
+                live_segment(5, 1, 20, Some(10), "incoming"),
+                live_segment(5, 2, 10, Some(20), "mine"),
+            ],
+        ));
+        let who: Vec<_> = got.iter().map(|c| (c.own_uid, c.friend_uid())).collect();
+        assert_eq!(who, [(10, Some(20)), (10, Some(20))]);
+    }
+
+    #[test]
+    fn a_friend_line_before_the_own_id_is_known_has_no_friend_yet() {
+        let mut pipeline = ChatPipeline::new();
+        let got = friend_lines(feed_all(
+            &mut pipeline,
+            single_client(),
+            &[live_segment(5, 1, 20, Some(10), "early")],
+        ));
+        assert_eq!((got[0].own_uid, got[0].friend_uid()), (0, None));
+    }
+
+    #[test]
+    fn a_whisper_seen_by_a_second_client_has_that_clients_own_id() {
+        let mut pipeline = ChatPipeline::new();
+        let (a, b) = (ep(1111), ep(2222));
+        let mut got = friend_lines(feed_all(
+            &mut pipeline,
+            a,
+            &[
+                own_record_frame(10, None),
+                live_segment(5, 1, 20, Some(10), "hi"),
+            ],
+        ));
+        got.extend(friend_lines(feed_all(
+            &mut pipeline,
+            b,
+            &[
+                own_record_frame(20, None),
+                live_segment(5, 1, 20, Some(10), "hi"),
+            ],
+        )));
+        // The same line again from the second client is a duplicate; the first copy stays mine.
+        assert_eq!(got.len(), 1);
+        assert_eq!((got[0].own_uid, got[0].friend_uid()), (10, Some(20)));
+        let mut other = ChatPipeline::new();
+        let got = friend_lines(feed_all(
+            &mut other,
+            b,
+            &[
+                own_record_frame(20, None),
+                live_segment(5, 1, 20, Some(10), "hi"),
+            ],
+        ));
+        assert_eq!((got[0].own_uid, got[0].friend_uid()), (20, Some(10)));
+    }
+
+    #[test]
+    fn two_friends_messages_with_the_same_number_are_both_shown() {
+        let mut pipeline = ChatPipeline::new();
+        let got = friend_lines(feed_all(
+            &mut pipeline,
+            single_client(),
+            &[
+                own_record_frame(10, None),
+                live_segment(5, 1, 20, Some(10), "from one"),
+                live_segment(5, 1, 30, Some(10), "from two"),
+            ],
+        ));
+        assert_eq!(texts(&got), ["from one", "from two"]);
+        assert_eq!(
+            got.iter().map(|c| c.friend_uid()).collect::<Vec<_>>(),
+            [Some(20), Some(30)]
+        );
+    }
+
+    #[test]
+    fn a_guild_line_gets_neither_id() {
+        let mut pipeline = ChatPipeline::new();
+        let got = friend_lines(feed_all(
+            &mut pipeline,
+            single_client(),
+            &[
+                own_record_frame(10, None),
+                live_segment(4, 1, 20, None, "guild"),
+            ],
+        ));
+        assert_eq!((got[0].target_uid, got[0].own_uid), (0, 0));
     }
 
     // ---- feed_chat: one decoded message through the same rules as a captured one ----

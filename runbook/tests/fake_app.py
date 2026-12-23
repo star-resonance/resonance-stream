@@ -217,7 +217,7 @@ def decode_chat_frame(frame: bytes) -> dict | None:
         return None
     root_len, at = _varint(frame, 23)
     chat = {"channel": "WORLD", "nickname": "", "uid": 0, "level": 0, "message": ""}
-    names = {1: "WORLD", 2: "LOCAL", 3: "PARTY", 4: "GUILD", 9: "BEGINNER"}
+    names = {1: "WORLD", 2: "LOCAL", 3: "PARTY", 4: "GUILD", 5: "FRIEND", 9: "BEGINNER"}
     for number, value in _fields(frame[at:at + root_len]):
         if number == 1 and isinstance(value, int):
             chat["channel"] = names.get(value, "WORLD")
@@ -552,7 +552,7 @@ class App:
         bug = os.environ.get("FAKE_APP_PERSIST_BUG", "")
         logs = self.data_path("data", "chat_logs")
         ignored = [] if bug == "world-archived" else self.ignored
-        if logs is None or bug == "no-archive" or chat["channel"] in ignored:
+        if logs is None or bug == "no-archive" or chat["channel"] in ignored or chat["channel"] == "FRIEND":
             return
         logs.mkdir(parents=True, exist_ok=True)
         with open(logs / f"{time.strftime('%Y-%m-%d')}.jsonl", "a", encoding="utf-8") as f:

@@ -86,6 +86,7 @@ pub fn box_name(channel: Channel) -> (&'static str, Rgb) {
         Channel::Party => ("text-sky-300", [0x7d, 0xd3, 0xfc]),
         Channel::Local => ("text-neutral-200", [0xe5, 0xe5, 0xe5]),
         Channel::Beginner => ("text-amber-300", [0xfc, 0xd3, 0x4d]),
+        Channel::Friend => ("text-pink-300", [0xf9, 0xa8, 0xd4]),
     }
 }
 
@@ -97,6 +98,7 @@ pub fn channel_colors(channel: Channel) -> (&'static str, &'static str) {
         Channel::Party => ("text-sky-500", "border-l-sky-500"),
         Channel::Local => ("text-base-content/70", "border-l-base-content/50"),
         Channel::Beginner => ("text-amber-500", "border-l-amber-500"),
+        Channel::Friend => ("text-pink-500", "border-l-pink-500"),
     }
 }
 
@@ -206,6 +208,7 @@ mod tests {
                 ("text-base-content/70", "border-l-base-content/50"),
             ),
             (Channel::Beginner, ("text-amber-500", "border-l-amber-500")),
+            (Channel::Friend, ("text-pink-500", "border-l-pink-500")),
         ];
         for (channel, want) in table {
             assert_eq!(channel_colors(channel), want, "{channel:?}");

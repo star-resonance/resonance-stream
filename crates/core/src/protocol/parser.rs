@@ -2,7 +2,8 @@ use crate::protocol::decoder::{
     field_end, find_int_by_tag, find_string_by_tag, read_varint, Fields, Value,
 };
 use resonance_types::{Channel, ChatMessage};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::sync::Mutex;
 
 #[derive(Debug)]
 pub enum Port5003Event {
@@ -13,6 +14,9 @@ pub enum Port5003Event {
 pub struct SplitPayload<'a> {
     pub channel: Channel,
     pub chat_blocks: Vec<(u32, &'a [u8])>,
+    /// Built from a history root: a line with a target is a friend line there, whatever the
+    /// root says.
+    pub history: bool,
 }
 
 #[derive(Debug, Default)]
@@ -21,6 +25,9 @@ pub struct ChatPayload {
     pub sender: SenderInfo, // Tag 18 (Field 2): Player info block
     pub timestamp: u64,     // Tag 24 (Field 3): 1772343736
     pub message: String,    // Tag 34 (Field 4): Message string block
+    /// Message block field 2 (tag 16): the receiver's character ID; with the raw field, which
+    /// stays an unknown field on every line that is not a friend line. 0: none.
+    pub target: (u64, Vec<u8>),
     pub unknown_fields: HashMap<String, Vec<u8>>,
 }
 
@@ -32,6 +39,28 @@ pub struct SenderInfo {
     pub status: u64,      // Tag 32 (Field 4): 1 (Online/Normal flag)
     pub level: u64,       // Tag 40 (Field 5): 60
     pub unknown_fields: HashMap<String, Vec<u8>>,
+}
+
+/// The channel for the number a root names; a number nobody knows is world, and is named in the
+/// log once per number (the number only: no name, no text).
+fn channel_of(code: u64) -> Channel {
+    static SEEN: Mutex<Option<HashSet<u64>>> = Mutex::new(None);
+    if Channel::known_code(code).is_none() {
+        let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+        if first_sighting(seen.get_or_insert_with(HashSet::new), code) {
+            log::warn!("{}", unknown_channel_text(code));
+        }
+    }
+    Channel::from_code(code)
+}
+
+/// `true` the first time `code` is seen in `seen`.
+fn first_sighting(seen: &mut HashSet<u64>, code: u64) -> bool {
+    seen.insert(code)
+}
+
+fn unknown_channel_text(code: u64) -> String {
+    format!("[5003] unknown chat channel number {code}; shown as world")
 }
 
 pub fn parsing_pipeline(data: &[u8]) -> Vec<Port5003Event> {
@@ -73,10 +102,11 @@ fn split_history(data: &[u8]) -> Option<SplitPayload<'_>> {
     let mut payload = SplitPayload {
         channel: Channel::World,
         chat_blocks: Vec::new(),
+        history: true,
     };
     for field in Fields::new(&data[body_start..safe_end]) {
         match (field.number(), field.value) {
-            (3, Value::Varint(code)) => payload.channel = Channel::from_code(code),
+            (3, Value::Varint(code)) => payload.channel = channel_of(code),
             (5, Value::Bytes(block)) => payload.chat_blocks.push((2, block)),
             _ => {}
         }
@@ -90,6 +120,7 @@ pub(crate) fn stage1_split(data: &[u8]) -> Option<SplitPayload<'_>> {
     let mut payload = SplitPayload {
         channel: Channel::World,
         chat_blocks: Vec::new(),
+        history: false,
     };
 
     if data.len() < 3 || data[0] != 0x0A {
@@ -112,7 +143,7 @@ pub(crate) fn stage1_split(data: &[u8]) -> Option<SplitPayload<'_>> {
             }
             Value::Varint(val) => {
                 if matches!(field.number(), 1 | 2) {
-                    payload.channel = Channel::from_code(val);
+                    payload.channel = channel_of(val);
                 }
             }
             Value::Other => {}
@@ -155,12 +186,26 @@ pub(crate) fn stage2_process(raw: SplitPayload<'_>) -> Vec<Port5003Event> {
                 chat.unknown_fields = parsed_payload.unknown_fields;
                 chat.unknown_fields
                     .extend(parsed_payload.sender.unknown_fields);
+
+                let (target, raw_target) = parsed_payload.target;
+                if raw.channel == Channel::Friend || (raw.history && target != 0) {
+                    chat.channel = Channel::Friend;
+                    chat.target_uid = target;
+                } else if target != 0 {
+                    chat.unknown_fields.insert("msg_16".to_string(), raw_target);
+                }
             }
             4 => {
                 if let Some(msg) = find_string_by_tag(block, 0x1A) {
                     chat.message = msg;
-                    if let Some(chan_id) = find_int_by_tag(block, 0x10) {
-                        chat.channel = Channel::known_code(chan_id).unwrap_or(chat.channel);
+                    // On the friend channel this field is the receiver's ID, not a channel.
+                    let named =
+                        find_int_by_tag(block, 0x10).filter(|_| chat.channel != Channel::Friend);
+                    if let Some(chan_id) = named {
+                        chat.channel = Channel::known_code(chan_id).unwrap_or_else(|| {
+                            channel_of(chan_id);
+                            chat.channel
+                        });
                     }
                 }
             }
@@ -299,6 +344,10 @@ fn parse_message_block(data: &[u8], payload: &mut ChatPayload) {
                 let rich_text = parse_rich_content(rich, &mut payload.unknown_fields);
                 payload.message.push_str(&rich_text);
             }
+            // The receiver's character ID (friend lines).
+            (16, Value::Varint(target)) if target != 0 => {
+                payload.target = (target, field.raw.to_vec());
+            }
             (42, Value::Bytes(body)) => match sticker_id(body) {
                 Some(id) => sticker = Some(id),
                 None => {
@@ -378,6 +427,91 @@ mod tests {
             .collect()
     }
 
+    /// A live root `{ 1: channel, 2: { 1: id, 2: { 1: uid }, 3: time, 4: { 3: text [, 2: target] } } }`.
+    fn live_root(channel: u8, uid: u8, text: &str, target: Option<u8>) -> Vec<u8> {
+        let mut block = field_bytes(0x1A, text.as_bytes());
+        if let Some(target) = target {
+            block.extend([0x10, target]);
+        }
+        let chat = [
+            vec![0x08, 1],
+            field_bytes(0x12, &[0x08, uid]),
+            vec![0x18, 5],
+            field_bytes(0x22, &block),
+        ]
+        .concat();
+        field_bytes(
+            0x0A,
+            &[vec![0x08, channel], field_bytes(0x12, &chat)].concat(),
+        )
+    }
+
+    fn live(root: &[u8]) -> ChatMessage {
+        let Some(Port5003Event::Chat(chat)) = parsing_pipeline(root).into_iter().next() else {
+            panic!("no chat");
+        };
+        chat
+    }
+
+    #[test]
+    fn an_unknown_channel_number_is_named_once_and_only_by_its_number() {
+        let mut seen = HashSet::new();
+        assert!(first_sighting(&mut seen, 6));
+        assert!(!first_sighting(&mut seen, 6));
+        assert!(first_sighting(&mut seen, 7));
+        assert_eq!(
+            unknown_channel_text(6),
+            "[5003] unknown chat channel number 6; shown as world"
+        );
+        // The line still shows as world.
+        assert_eq!(live(&live_root(6, 20, "hi", None)).channel, Channel::World);
+    }
+
+    #[test]
+    fn a_root_level_friend_block_keeps_its_channel_and_logs_nothing_for_the_target() {
+        // { 1: 5 (friend), 4: { 3: text, 2: 9 } }: the 9 is a character ID here, not the beginner channel.
+        let block = [field_bytes(0x1A, b"hi"), vec![0x10, 9]].concat();
+        let root = field_bytes(0x0A, &[vec![0x08, 5], field_bytes(0x22, &block)].concat());
+        assert_eq!(live(&root).channel, Channel::Friend);
+    }
+
+    #[test]
+    fn a_live_friend_line_reads_its_target() {
+        let chat = live(&live_root(5, 20, "hi", Some(10)));
+        assert_eq!(chat.channel, Channel::Friend);
+        assert_eq!((chat.uid, chat.target_uid, chat.own_uid), (20, 10, 0));
+        // No target: still a friend line, target unknown.
+        let chat = live(&live_root(5, 20, "hi", None));
+        assert_eq!((chat.channel, chat.target_uid), (Channel::Friend, 0));
+    }
+
+    #[test]
+    fn a_line_on_another_channel_gets_no_target() {
+        for code in [1, 2, 3, 4, 9] {
+            let chat = live(&live_root(code, 20, "hi", Some(10)));
+            assert_ne!(chat.channel, Channel::Friend);
+            assert_eq!((chat.target_uid, chat.own_uid), (0, 0), "code {code}");
+        }
+    }
+
+    #[test]
+    fn a_history_line_with_a_target_is_a_friend_line_whatever_the_root_says() {
+        let with = [
+            field_bytes(0x12, &[0x08, 20]),
+            vec![0x18, 5],
+            field_bytes(0x22, &[field_bytes(0x1A, b"a"), vec![0x10, 10]].concat()),
+        ]
+        .concat();
+        let without = entry(2, 7, "Ann", 6, "b");
+        let events = history_pipeline(&history_root(1, &[with, without]));
+        let [Port5003Event::Chat(first), Port5003Event::Chat(second)] = &events[..] else {
+            panic!("two lines");
+        };
+        // Newest first on the wire, so `without` comes out first.
+        assert_eq!((second.channel, second.target_uid), (Channel::Friend, 10));
+        assert_eq!((first.channel, first.target_uid), (Channel::World, 0));
+    }
+
     #[test]
     fn history_lines_come_out_oldest_first() {
         // The server sends the newest line first.
@@ -406,6 +540,7 @@ mod tests {
             (3, Channel::Party),
             (4, Channel::Guild),
             (1, Channel::World),
+            (5, Channel::Friend),
             (9, Channel::Beginner),
         ] {
             let events = history_pipeline(&history_root(code, &[entry(1, 5, "Bob", 10, "x")]));
@@ -423,12 +558,13 @@ mod tests {
             (3, Channel::Party),
             (4, Channel::Guild),
             (9, Channel::Beginner),
-            (5, Channel::Guild), // unknown: keeps the root's channel
+            (6, Channel::Guild), // unknown: keeps the root's channel
         ] {
             let block = [0x1A, 0x02, b'h', b'i', 0x10, code];
             let raw = SplitPayload {
                 channel: Channel::Guild,
                 chat_blocks: vec![(4, &block[..])],
+                history: false,
             };
             let events = stage2_process(raw);
             let Port5003Event::Chat(chat) = &events[0];
@@ -959,6 +1095,6 @@ mod tests {
         assert_eq!((hash, chats), (PINNED_HASH, PINNED_CHATS));
     }
 
-    const PINNED_HASH: u64 = 13_176_807_060_477_942_504; // W6: chunk payload before its type keeps its text; one channel-code table; EMO-1: a sticker's ID is its text, so a sticker without text is a chat
+    const PINNED_HASH: u64 = 16_191_717_202_682_435_602; // W6: chunk payload before its type keeps its text; one channel-code table; EMO-1: a sticker's ID is its text, so a sticker without text is a chat; FRD-1: code 5 is the friend channel, its target is read (not an unknown field) and a friend root's block-4 field 2 is no channel
     const PINNED_CHATS: usize = 28_338;
 }

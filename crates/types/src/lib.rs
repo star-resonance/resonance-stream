@@ -40,16 +40,19 @@ pub enum Channel {
     Party,
     Guild,
     Beginner,
+    /// Private (friend) chat, game code 5. Never saved to disk.
+    Friend,
 }
 
 impl Channel {
     /// Every channel, in the order the tabs and the custom-tab menu list them.
-    pub const ALL: [Channel; 5] = [
+    pub const ALL: [Channel; 6] = [
         Channel::World,
         Channel::Guild,
         Channel::Party,
         Channel::Local,
         Channel::Beginner,
+        Channel::Friend,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -59,6 +62,7 @@ impl Channel {
             Channel::Party => "PARTY",
             Channel::Guild => "GUILD",
             Channel::Beginner => "BEGINNER",
+            Channel::Friend => "FRIEND",
         }
     }
 
@@ -70,6 +74,7 @@ impl Channel {
             Channel::Party => "파티",
             Channel::Local => "로컬",
             Channel::Beginner => "초보자",
+            Channel::Friend => "친구",
         }
     }
 
@@ -89,13 +94,14 @@ impl Channel {
     }
 
     /// The channel for the number the game sends: 1 world, 2 local, 3 party,
-    /// 4 guild, 9 beginner; `None` for a number the game has no channel for.
+    /// 4 guild, 5 friend, 9 beginner; `None` for a number the game has no channel for.
     pub fn known_code(code: u64) -> Option<Self> {
         match code {
             1 => Some(Channel::World),
             2 => Some(Channel::Local),
             3 => Some(Channel::Party),
             4 => Some(Channel::Guild),
+            5 => Some(Channel::Friend),
             9 => Some(Channel::Beginner),
             _ => None,
         }
@@ -137,6 +143,12 @@ pub struct ChatMessage {
     pub class_id: u64,
     pub level: u64,
     pub sequence_id: u64,
+    /// Friend lines only: the receiver's character ID. 0: not known (and on every other channel).
+    #[serde(skip_serializing_if = "is_zero")]
+    pub target_uid: u64,
+    /// Friend lines only: the character ID of the connection that saw the line. 0: not known.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub own_uid: u64,
     #[serde(default)]
     pub is_blocked: bool,
     // --- Translation Support ---
@@ -148,6 +160,21 @@ pub struct ChatMessage {
     /// backend runs with unknown-field capture on; omitted from the wire when empty.
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub unknown_fields: HashMap<String, Vec<u8>>,
+}
+
+impl ChatMessage {
+    /// The friend a Friend line is with: the sender, or the receiver when I am the sender.
+    /// `None` off the Friend channel, and when there is a target but my own ID is not known.
+    pub fn friend_uid(&self) -> Option<u64> {
+        if self.channel != Channel::Friend {
+            return None;
+        }
+        match (self.target_uid, self.own_uid) {
+            (0, _) => Some(self.uid),
+            (_, 0) => None,
+            (target, own) => Some(if self.uid == own { target } else { self.uid }),
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
@@ -838,11 +865,16 @@ pub fn default_tab_limit(key: &str) -> usize {
 /// (which have no input of their own) at 1000.
 /// The tabs the nav bar shows when the user has not changed them, by the
 /// label `config.json` stores them under (as `active_tab`): every tab but
-/// the system tab, in the bar's order.
+/// the system tab, in the bar's order. There is no plain 친구 tab.
 pub fn default_nav_tabs() -> Vec<String> {
     [ALL_TAB, CUSTOM_TAB]
         .into_iter()
-        .chain(Channel::ALL.map(Channel::label))
+        .chain(
+            Channel::ALL
+                .into_iter()
+                .filter(|&channel| channel != Channel::Friend)
+                .map(Channel::label),
+        )
         .map(str::to_string)
         .collect()
 }
@@ -958,6 +990,7 @@ mod tests {
             (Channel::Party, "PARTY"),
             (Channel::Guild, "GUILD"),
             (Channel::Beginner, "BEGINNER"),
+            (Channel::Friend, "FRIEND"),
         ] {
             assert_eq!(serde_json::to_value(channel).unwrap(), name);
             assert_eq!(
@@ -978,6 +1011,7 @@ mod tests {
             Channel::Party,
             Channel::Guild,
             Channel::Beginner,
+            Channel::Friend,
         ] {
             assert_eq!(default_channel_limit(channel), 1000, "{channel:?}");
         }
@@ -1025,8 +1059,9 @@ mod tests {
         // world in `from_code`.
         assert_eq!(Channel::known_code(1), Some(Channel::World));
         assert_eq!(Channel::known_code(9), Some(Channel::Beginner));
-        assert_eq!(Channel::known_code(5), None);
-        assert_eq!(Channel::from_code(5), Channel::World);
+        assert_eq!(Channel::known_code(5), Some(Channel::Friend));
+        assert_eq!(Channel::known_code(6), None);
+        assert_eq!(Channel::from_code(6), Channel::World);
     }
 
     #[test]
@@ -1056,6 +1091,7 @@ mod tests {
             (Channel::Party, "파티"),
             (Channel::Local, "로컬"),
             (Channel::Beginner, "초보자"),
+            (Channel::Friend, "친구"),
         ] {
             assert_eq!(channel.label(), label);
             assert_eq!(Channel::from_label(label), Some(channel));
@@ -1075,10 +1111,13 @@ mod tests {
 
     #[test]
     fn every_channel_is_listed_once() {
-        assert_eq!(Channel::ALL.len(), 5);
+        assert_eq!(Channel::ALL.len(), 6);
         let names: Vec<_> = Channel::ALL.iter().map(|c| c.as_str()).collect();
         // The order the tabs and the custom-tab menu list them in.
-        assert_eq!(names, ["WORLD", "GUILD", "PARTY", "LOCAL", "BEGINNER"]);
+        assert_eq!(
+            names,
+            ["WORLD", "GUILD", "PARTY", "LOCAL", "BEGINNER", "FRIEND"]
+        );
         assert_eq!(Channel::default(), Channel::World);
         assert_eq!(Channel::Guild.to_string(), "GUILD");
     }
@@ -1101,6 +1140,52 @@ mod tests {
             serde_json::from_str::<ChatMessage>(none).unwrap().channel,
             Channel::World
         );
+    }
+
+    fn friend_line(uid: u64, target_uid: u64, own_uid: u64) -> ChatMessage {
+        ChatMessage {
+            channel: Channel::Friend,
+            uid,
+            target_uid,
+            own_uid,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_friend_line_knows_which_friend_it_is_with() {
+        // Invented IDs. Mine is 10; the friend's is 20.
+        assert_eq!(friend_line(20, 10, 10).friend_uid(), Some(20)); // incoming
+        assert_eq!(friend_line(10, 20, 10).friend_uid(), Some(20)); // my own
+        assert_eq!(friend_line(20, 0, 0).friend_uid(), Some(20)); // no target: the sender
+        assert_eq!(friend_line(20, 0, 10).friend_uid(), Some(20));
+        // A target but my ID not known yet: cannot tell who is who.
+        assert_eq!(friend_line(20, 10, 0).friend_uid(), None);
+        // Not a friend line.
+        let guild = ChatMessage {
+            channel: Channel::Guild,
+            uid: 20,
+            target_uid: 10,
+            own_uid: 10,
+            ..Default::default()
+        };
+        assert_eq!(guild.friend_uid(), None);
+    }
+
+    #[test]
+    fn target_and_own_ids_are_left_off_the_wire_when_zero_and_old_lines_read_as_zero() {
+        let plain = serde_json::to_value(ChatMessage::default()).unwrap();
+        assert!(plain.get("targetUid").is_none() && plain.get("ownUid").is_none());
+        let json = serde_json::to_value(friend_line(20, 10, 10)).unwrap();
+        assert_eq!(
+            (json["targetUid"].as_u64(), json["ownUid"].as_u64()),
+            (Some(10), Some(10))
+        );
+        let back: ChatMessage = serde_json::from_value(json).unwrap();
+        assert_eq!(back, friend_line(20, 10, 10));
+        let old: ChatMessage =
+            serde_json::from_str(r#"{"pid":1,"channel":"FRIEND","uid":20,"message":"x"}"#).unwrap();
+        assert_eq!((old.target_uid, old.own_uid), (0, 0));
     }
 
     #[test]
@@ -1491,6 +1576,7 @@ mod tests {
             default_nav_tabs(),
             ["전체", "커스텀", "월드", "길드", "파티", "로컬", "초보자"]
         );
+        assert!(!default_nav_tabs().contains(&"친구".to_string()));
     }
 
     #[test]

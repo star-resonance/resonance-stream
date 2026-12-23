@@ -8,7 +8,7 @@
 //! |---|---|---|
 //! | `text` | the chat message | (required) |
 //! | `delay_ms` | wait this long after the previous line | 0 |
-//! | `channel` | `WORLD` `GUILD` `PARTY` `LOCAL` `BEGINNER`, or the tab's Korean label | `WORLD` |
+//! | `channel` | `WORLD` `GUILD` `PARTY` `LOCAL` `BEGINNER` `FRIEND`, or the tab's Korean label | `WORLD` |
 //! | `nickname` | who says it | `Tester` |
 //! | `uid` | the sender's id (what blocking goes by) | a stable number made from the nickname |
 //! | `class_id`, `level` | as the game sends them | 0 |
@@ -249,6 +249,8 @@ mod tests {
             ("party", Channel::Party),
             ("Local", Channel::Local),
             ("BEGINNER", Channel::Beginner),
+            ("FRIEND", Channel::Friend),
+            ("친구", Channel::Friend),
             ("길드", Channel::Guild),
             ("월드", Channel::World),
         ] {
@@ -375,6 +377,7 @@ mod tests {
         let entries = parse_replay(sample).expect("the sample is valid");
         assert!(entries.len() >= 6);
         assert!(entries.iter().any(|e| e.channel == Channel::Guild));
+        assert!(entries.iter().any(|e| e.channel == Channel::Friend));
         assert!(entries.iter().any(|e| e.text.contains("<sprite=")));
         assert!(entries.iter().all(|e| e.delay_ms <= MAX_DELAY_MS));
     }
