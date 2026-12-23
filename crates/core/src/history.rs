@@ -130,6 +130,12 @@ pub fn load_recent(dir: &Path, limits: &ChannelLimits) -> Vec<ChatMessage> {
     load_recent_within(dir, limits, MAX_SCAN_LINES)
 }
 
+/// Does `channel`'s chat go to disk (the daily chat log and the training pairs)? Never for
+/// friend chat, whatever the setting says; otherwise unless the user's ignore list names it.
+pub fn is_archived(channel: Channel, ignored: &[String]) -> bool {
+    channel != Channel::Friend && !ignored.iter().any(|name| name == channel.as_str())
+}
+
 /// Sets the blocked flag of each restored message from the block list as it is now. A row carries the flag it
 /// had when it was saved, which is stale both ways: a sender blocked since then must come back hidden, and one
 /// unblocked since then must not stay hidden.
@@ -374,6 +380,25 @@ pub fn dataset_entry(chat: &ChatMessage, now_ms: u64) -> serde_json::Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn friend_chat_is_never_archived_whatever_the_setting_says() {
+        assert!(!is_archived(Channel::Friend, &[]));
+        assert!(!is_archived(Channel::Friend, &["WORLD".to_string()]));
+        // The others follow the ignore list by their wire name.
+        assert!(is_archived(Channel::World, &[]));
+        assert!(!is_archived(Channel::World, &["WORLD".to_string()]));
+        assert!(is_archived(Channel::Guild, &["WORLD".to_string()]));
+        for channel in Channel::ALL {
+            let ignored = [channel.as_str().to_string()];
+            assert!(!is_archived(channel, &ignored), "{channel:?}");
+            assert_eq!(
+                is_archived(channel, &[]),
+                channel != Channel::Friend,
+                "{channel:?}"
+            );
+        }
+    }
 
     #[test]
     fn a_dataset_entry_has_no_emote_ids_and_keeps_its_four_keys() {
