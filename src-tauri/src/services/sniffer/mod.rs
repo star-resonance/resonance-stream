@@ -1,6 +1,7 @@
 mod network;
 mod raw_capture;
 pub(crate) mod replay;
+mod world;
 
 pub use self::network::*;
 use self::raw_capture::RawCapture;
@@ -195,6 +196,9 @@ pub fn start_sniffer_worker(app: AppHandle, activity: Arc<SnifferActivity>) -> S
         pipeline.set_keep_unknown_fields(config.debug_mode);
         set_raw_capture(config.raw_capture);
         let mut raw_capture = RawCapture::default();
+        // The game's second connection is read on a thread of its own; this loop only copies
+        // its packets into a bounded queue (see `world`).
+        let tap = world::start(app_handle.clone(), rx_main.clone());
         let mut read_failures = 0u32;
         let mut last_flush_check = Instant::now();
 
@@ -204,6 +208,10 @@ pub fn start_sniffer_worker(app: AppHandle, activity: Arc<SnifferActivity>) -> S
             if last_flush_check.elapsed() >= Duration::from_secs(1) {
                 last_flush_check = Instant::now();
                 crate::io::friends::flush_if_due(&app_handle);
+                let dropped = tap.take_dropped();
+                if dropped > 0 {
+                    log::debug!("world connection: {dropped} packets dropped (queue full)");
+                }
             }
             if let Err(crossbeam_channel::TryRecvError::Disconnected) = rx_main.try_recv() {
                 inject_system_message(
@@ -252,6 +260,8 @@ pub fn start_sniffer_worker(app: AppHandle, activity: Arc<SnifferActivity>) -> S
 
             // Debug capture of the untouched packet, before anything parses it.
             raw_capture.feed(&app_handle, &buf[..n]);
+            // A world-connection packet is copied away and not read here; chat is untouched.
+            tap.offer(&buf[..n]);
 
             // 1. Feed the Pure Pipeline. The raw socket sees every IP packet on
             // the interface, so nothing here may cost more than the parse: the

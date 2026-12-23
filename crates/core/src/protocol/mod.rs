@@ -9,3 +9,4 @@ mod outbound;
 pub mod own_player;
 pub mod parser;
 pub mod rpc_return;
+pub mod world;

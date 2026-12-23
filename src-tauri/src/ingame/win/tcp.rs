@@ -1,7 +1,9 @@
-//! Which processes hold a connection to the game's chat port.
+//! Which processes hold a connection to the game's chat port, and the TCP table the world
+//! connection is found from.
 
 use resonance_core::game_clients::{is_established, row_endpoint, Endpoint};
 use resonance_core::ingame_send::{remote_port, CHAT_PORT};
+use resonance_core::world_conn::TcpRow;
 use windows_sys::Win32::NetworkManagement::IpHelper::{
     GetExtendedTcpTable, MIB_TCPROW_OWNER_PID, MIB_TCPTABLE_OWNER_PID, TCP_TABLE_OWNER_PID_ALL,
 };
@@ -85,5 +87,18 @@ pub fn chat_connections() -> Vec<(u32, Endpoint)> {
         .into_iter()
         .filter(|r| remote_port(r.remote_port) == CHAT_PORT && is_established(r.state))
         .map(|r| (r.pid, row_endpoint(r.local_addr, r.local_port)))
+        .collect()
+}
+
+/// The whole IPv4 TCP table as the world connection's finder reads it.
+pub fn tcp_rows() -> Vec<TcpRow> {
+    table_rows()
+        .into_iter()
+        .map(|r| TcpRow {
+            pid: r.pid,
+            state: r.state,
+            local: row_endpoint(r.local_addr, r.local_port),
+            remote_port: remote_port(r.remote_port),
+        })
         .collect()
 }

@@ -193,8 +193,10 @@ pub struct Conversation {
     /// The last number read in the game; `None`: not known.
     pub read_id: Option<u64>,
     pub pinned: bool,
-    /// Always `None` for now.
+    /// From the game's second connection; `None` until it says (and when it is not read).
     pub online: Option<bool>,
+    /// The friend's level, from the same place as `online`.
+    pub level: Option<u32>,
     /// The friend is on the block list: read from it each time, never stored.
     pub blocked: bool,
 }
@@ -959,13 +961,14 @@ mod tests {
             read_id: Some(3),
             pinned: true,
             online: None,
+            level: None,
             blocked: false,
         };
         let json = serde_json::to_value(&c).unwrap();
         assert_eq!(
             json,
             serde_json::json!({"ownUid":10,"friendUid":20,"name":"Amber","lastId":4,"lastTime":5,
-                "readId":3,"pinned":true,"online":null,"blocked":false})
+                "readId":3,"pinned":true,"online":null,"level":null,"blocked":false})
         );
         assert_eq!(serde_json::from_value::<Conversation>(json).unwrap(), c);
     }

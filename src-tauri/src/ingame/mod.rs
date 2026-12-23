@@ -44,6 +44,26 @@ pub(crate) fn on_return(ev: &ReturnEvent) {
     VERDICT.on_return(ev);
 }
 
+/// The local ends of the games' own connections that may be the world connection, from the TCP
+/// table now (no port number is built in; see `resonance_core::world_conn`). Empty when no game
+/// runs.
+pub(crate) fn world_endpoints() -> std::collections::BTreeSet<resonance_core::game_clients::Endpoint>
+{
+    #[cfg(windows)]
+    {
+        match win::find_clients() {
+            Ok(pids) if !pids.is_empty() => {
+                resonance_core::world_conn::world_endpoints(&win::tcp::tcp_rows(), &pids)
+            }
+            _ => Default::default(),
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        Default::default()
+    }
+}
+
 /// The sniffer's latest roster: each connection and its character's nickname.
 static CLIENTS: parking_lot::Mutex<Vec<ClientFact>> = parking_lot::Mutex::new(Vec::new());
 
