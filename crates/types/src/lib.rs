@@ -177,6 +177,46 @@ impl ChatMessage {
     }
 }
 
+/// One whisper conversation of one of my characters, as the ui gets it. It holds no message text.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Conversation {
+    /// My character's ID: a conversation belongs to my character and the friend.
+    pub own_uid: u64,
+    pub friend_uid: u64,
+    /// From the friend's own messages; `None` until one is seen.
+    pub name: Option<String>,
+    /// The newest message's number (0: the conversation has no message).
+    pub last_id: u64,
+    /// The newest message's time, Unix seconds.
+    pub last_time: u64,
+    /// The last number read in the game; `None`: not known.
+    pub read_id: Option<u64>,
+    pub pinned: bool,
+    /// Always `None` for now.
+    pub online: Option<bool>,
+    /// The friend is on the block list: read from it each time, never stored.
+    pub blocked: bool,
+}
+
+impl Conversation {
+    /// Messages not read yet: the newest number minus the last read one, never below 0, and 0
+    /// when the read number is not known.
+    pub fn unread(&self) -> u64 {
+        self.read_id
+            .map_or(0, |read| self.last_id.saturating_sub(read))
+    }
+}
+
+/// All the conversations of one character, in order (pinned, newest message, ID): the
+/// `conversations-changed` event and the `get_conversations` answer.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ConversationList {
+    pub own_uid: u64,
+    pub conversations: Vec<Conversation>,
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct SystemMessage {
@@ -889,6 +929,46 @@ pub fn default_tab_limits() -> HashMap<String, usize> {
 
 #[cfg(test)]
 mod tests {
+
+    fn conversation(last_id: u64, read_id: Option<u64>) -> Conversation {
+        Conversation {
+            last_id,
+            read_id,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn unread_is_the_newest_number_minus_the_last_read_one() {
+        assert_eq!(conversation(4, Some(3)).unread(), 1);
+        assert_eq!(conversation(4, Some(4)).unread(), 0);
+        // A read number above the newest (a stale list) is not negative.
+        assert_eq!(conversation(4, Some(9)).unread(), 0);
+        // Not known: nothing is claimed.
+        assert_eq!(conversation(4, None).unread(), 0);
+    }
+
+    #[test]
+    fn a_conversation_crosses_the_boundary_as_camel_case_without_a_text() {
+        let c = Conversation {
+            own_uid: 10,
+            friend_uid: 20,
+            name: Some("Amber".into()),
+            last_id: 4,
+            last_time: 5,
+            read_id: Some(3),
+            pinned: true,
+            online: None,
+            blocked: false,
+        };
+        let json = serde_json::to_value(&c).unwrap();
+        assert_eq!(
+            json,
+            serde_json::json!({"ownUid":10,"friendUid":20,"name":"Amber","lastId":4,"lastTime":5,
+                "readId":3,"pinned":true,"online":null,"blocked":false})
+        );
+        assert_eq!(serde_json::from_value::<Conversation>(json).unwrap(), c);
+    }
     use super::*;
 
     #[test]

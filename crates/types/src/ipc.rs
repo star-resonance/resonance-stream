@@ -163,9 +163,11 @@ pub mod event {
     pub const TRAY_TOGGLE_CLICK_THROUGH: &str = "tray-toggle-click-through";
     /// The guild relay's status changed; the payload is a `GuildRelayStatePayload`.
     pub const GUILD_RELAY_STATE: &str = "guild-relay-state";
+    /// One character's conversations changed; the payload is its whole `ConversationList`.
+    pub const CONVERSATIONS_CHANGED: &str = "conversations-changed";
 
     /// Every event above.
-    pub const ALL: [&str; 14] = [
+    pub const ALL: [&str; 15] = [
         CHAT_MESSAGE_UPDATE,
         SNIFFER_STATE,
         TRANSLATOR_STATE,
@@ -180,6 +182,7 @@ pub mod event {
         TRAY_TOGGLE_ALWAYS_ON_TOP,
         TRAY_TOGGLE_CLICK_THROUGH,
         GUILD_RELAY_STATE,
+        CONVERSATIONS_CHANGED,
     ];
 }
 
@@ -447,6 +450,7 @@ mod tests {
                 "tray-toggle-always-on-top",
                 "tray-toggle-click-through",
                 "guild-relay-state",
+                "conversations-changed",
             ]
         );
     }
