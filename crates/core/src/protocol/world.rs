@@ -657,4 +657,49 @@ mod tests {
         let got = read_all(&[keepalive.clone(), nest, keepalive].concat());
         assert_eq!(got.len(), 1);
     }
+
+    /// A synthetic 1 MB/s for 10 s through the tap and the reader takes under 5 % of one core:
+    /// under 0.5 s of work for the 10 MB. Only a release build is held to it.
+    #[test]
+    fn ten_seconds_of_one_megabyte_a_second_costs_under_five_percent_of_a_core() {
+        use crate::game_clients::Endpoint;
+        use crate::world_tap::{world_tap, Offer};
+        let mut stream = Vec::new();
+        let mut n = 0u64;
+        while stream.len() < 10 * 1_000_000 {
+            let filler = world_other_frame(&noise(1500));
+            let ask = reply(&person(1000 + n % 40, "Amber", 60, None), true);
+            stream.extend(world_nest_frame(&[filler, ask], n % 2 == 0, n as u32));
+            n += 1;
+        }
+        let packets: Vec<Vec<u8>> = stream
+            .chunks(1400)
+            .enumerate()
+            .map(|(i, c)| packet(c, 1000 + (i * 1400) as u32, 10056))
+            .collect();
+        let (tap, rx) = world_tap();
+        tap.set_endpoints(
+            [Endpoint {
+                addr: [10, 0, 0, 2],
+                port: 40001,
+            }]
+            .into(),
+        );
+        let mut reader = WorldReader::new();
+        let now = Instant::now();
+        let started = Instant::now();
+        let mut people = 0;
+        for p in &packets {
+            assert_eq!(tap.offer(p), Offer::Queued);
+            while let Ok(p) = rx.try_recv() {
+                people += reader.feed(&p, now).len();
+            }
+        }
+        let took = started.elapsed();
+        assert_eq!(people as u64, n);
+        eprintln!("10 MB through the tap and the reader: {took:?}");
+        if !cfg!(debug_assertions) {
+            assert!(took < Duration::from_millis(500), "{took:?}");
+        }
+    }
 }
