@@ -86,6 +86,11 @@ impl Roster {
         }
     }
 
+    /// The character ID this connection plays, once its own record has been seen.
+    pub fn own_uid_of(&self, local: Endpoint) -> Option<u64> {
+        self.conns.get(&local)?.own_uid
+    }
+
     /// The connection's own-player record (uid and guild). `true` when it is new or differs from
     /// the connection's last one; each connection keeps its own, so interleaved clients never
     /// overwrite each other.
