@@ -60,7 +60,7 @@ pub fn NavBar() -> impl IntoView {
 
     // Opens `tab` as `active_tab`, clearing what it had unread.
     let open_tab = move |tab: Tab| {
-        signals.config.set_active_tab.set(tab.label().to_string());
+        signals.config.set_active_tab.set(tab.stored());
         signals.chat.set_unread_count.set(0);
         let filters = signals.config.custom_tab_filters.get_untracked();
         signals
@@ -80,8 +80,9 @@ pub fn NavBar() -> impl IntoView {
             &active,
             &signals.config.nav_tabs.get(),
             signals.config.debug_mode.get(),
+            &signals.config.friend_tabs.get(),
         );
-        if shown.label() != active {
+        if shown.stored() != active {
             open_tab(shown);
         }
     });
@@ -151,12 +152,10 @@ pub fn NavBar() -> impl IntoView {
                 let next_tab = switch_shown(
                     &signals.config.active_tab.get_untracked(),
                     &signals.config.nav_tabs.get_untracked(),
+                    &signals.config.friend_tabs.get_untracked(),
                 );
 
-                signals
-                    .config
-                    .set_active_tab
-                    .set(next_tab.label().to_string());
+                signals.config.set_active_tab.set(next_tab.stored());
                 signals.chat.set_unread_count.set(0);
 
                 let filters = signals.config.custom_tab_filters.get_untracked();
@@ -245,7 +244,7 @@ pub fn NavBar() -> impl IntoView {
                             Tab::Channel(_) | Tab::System => {
                                 *signals.chat.unread_counts.get().get(db_key).unwrap_or(&0)
                             }
-                            Tab::All | Tab::Custom => 0,
+                            Tab::All | Tab::Custom | Tab::Friend(..) => 0,
                         });
 
                                                 let dot = tab.dot_class();

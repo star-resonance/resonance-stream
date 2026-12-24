@@ -10,6 +10,7 @@ pub mod download_progress;
 pub mod event_listener;
 pub mod favorites;
 pub mod favorites_sync;
+pub mod friend_view;
 pub mod hooks;
 pub mod popup_view;
 pub mod readability;
