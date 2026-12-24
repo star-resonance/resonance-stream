@@ -109,6 +109,14 @@ impl SendTarget {
         }
     }
 
+    /// The cooldown lane: a friend's id does not matter, all friends share one.
+    pub fn lane(self) -> SendLane {
+        match self {
+            SendTarget::Public(c) => SendLane::Public(c),
+            SendTarget::Friend(_) => SendLane::Friend,
+        }
+    }
+
     /// The `target` field of the request.
     pub fn target_id(self) -> Option<u64> {
         match self {
@@ -136,6 +144,13 @@ impl SendTarget {
             .map(SendTarget::Public)
             .ok_or(ErrorCode::BadChannel)
     }
+}
+
+/// What a server cooldown belongs to: one public channel, or all friends together.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum SendLane {
+    Public(SendChatChannel),
+    Friend,
 }
 
 /// A request, app to DLL.
