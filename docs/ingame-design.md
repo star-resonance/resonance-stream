@@ -494,7 +494,7 @@ yet. Options appear only where the choice is real.
 
   | request | reply when it works |
   |---|---|
-  | `{"op":"hello","id":1,"version":1}` | `{"id":1,"ok":true,"version":1,"dll":"0.7.0"}` |
+  | `{"op":"hello","id":1,"version":2}` | `{"id":1,"ok":true,"version":2,"dll":"0.7.0"}` |
   | `{"op":"send","id":2,"channel":"world","text":"…"}` | `{"id":2,"ok":true,"call_id":17}` |
   | `{"op":"ping","id":3}` | `{"id":3,"ok":true}` |
   | `{"op":"bye","id":4}` | `{"id":4,"ok":true}`, then the DLL removes its hooks and unloads (section 6) |
