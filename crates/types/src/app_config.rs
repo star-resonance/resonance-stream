@@ -99,6 +99,23 @@ pub struct AppConfig {
     /// Held down while click-through is on, the overlay takes clicks.
     #[serde(default)]
     pub click_through_hold_key: ClickThroughHoldKey,
+    /// The friend tabs that are open, in the order they were opened (at most
+    /// [`MAX_FRIEND_TABS`]); they come back after a restart.
+    #[serde(default)]
+    pub friend_tabs: Vec<FriendTab>,
+}
+
+/// Most friend tabs open at once (a placeholder, not Kade's number).
+pub const MAX_FRIEND_TABS: usize = 20;
+
+/// One open friend tab: my character, the friend, and the name it had when last seen (shown
+/// until the conversation says a name).
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq, Eq)]
+#[serde(default)]
+pub struct FriendTab {
+    pub own_uid: u64,
+    pub friend_uid: u64,
+    pub name: String,
 }
 
 /// The guild relay's settings. Off until the member turns it on (decided in #367).
@@ -165,6 +182,7 @@ impl Default for AppConfig {
             guild_relay: GuildRelayConfig::default(),
             nav_tabs: default_nav_tabs(),
             click_through_hold_key: ClickThroughHoldKey::default(),
+            friend_tabs: Vec::new(),
         }
     }
 }
@@ -220,6 +238,7 @@ mod tests {
         let config: AppConfig = serde_json::from_str(r#"{"init_done": true}"#).unwrap();
         assert_eq!(config.nav_tabs, crate::default_nav_tabs());
         assert_eq!(config.click_through_hold_key, ClickThroughHoldKey::Alt);
+        assert!(config.friend_tabs.is_empty());
     }
 
     #[test]
