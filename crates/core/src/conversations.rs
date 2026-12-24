@@ -73,12 +73,17 @@ pub enum Input {
         time: u64,
         friend_name: Option<String>,
         from_me: bool,
+        /// My character's own name, when I sent the line.
+        own_name: Option<String>,
     },
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Book {
     characters: BTreeMap<u64, Character>,
+    /// My characters' names, from their own chat lines (kept when a character has no
+    /// conversation).
+    own_names: BTreeMap<u64, String>,
     /// Names of people not in any conversation yet, and when they came.
     waiting: Vec<(Social, Instant)>,
 }
@@ -118,11 +123,12 @@ impl Book {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.characters.is_empty()
+        self.characters.is_empty() && self.own_names.is_empty()
     }
 
     pub fn clear(&mut self) {
         self.characters.clear();
+        self.own_names.clear();
     }
 
     /// Runs `f` on a character (made if absent); whether it changed.
@@ -216,6 +222,15 @@ impl Book {
                         Some(stored.read_id.map_or(mark.read_id, |r| r.max(mark.read_id)));
                 }
             })
+    }
+
+    /// My character's name, from a line it sent. Whether the book changed.
+    pub fn apply_own_name(&mut self, own: u64, name: &str) -> bool {
+        if own == 0 || name.is_empty() || self.own_names.get(&own).is_some_and(|n| n == name) {
+            return false;
+        }
+        self.own_names.insert(own, name.to_owned());
+        true
     }
 
     /// SRchat's own seen number for a conversation: it never goes down. Nothing for a
@@ -316,14 +331,21 @@ impl Book {
                 time,
                 friend_name,
                 from_me,
-            } => self.apply_line(Line {
-                own,
-                friend: *friend,
-                number: *number,
-                time: *time,
-                friend_name: friend_name.as_deref(),
-                from_me: *from_me,
-            }),
+                own_name,
+            } => {
+                let named = own_name
+                    .as_deref()
+                    .is_some_and(|name| self.apply_own_name(own, name));
+                let lined = self.apply_line(Line {
+                    own,
+                    friend: *friend,
+                    number: *number,
+                    time: *time,
+                    friend_name: friend_name.as_deref(),
+                    from_me: *from_me,
+                });
+                named || lined
+            }
         }
     }
 
@@ -355,6 +377,7 @@ impl Book {
             });
         ConversationList {
             own_uid: own,
+            own_name: self.own_names.get(&own).cloned(),
             conversations,
         }
     }
@@ -387,7 +410,12 @@ impl Book {
                 (own.to_string(), Value::Array(rows))
             })
             .collect();
-        json!({ "version": FILE_VERSION, "characters": characters }).to_string()
+        let names: serde_json::Map<String, Value> = self
+            .own_names
+            .iter()
+            .map(|(own, name)| (own.to_string(), json!(name)))
+            .collect();
+        json!({ "version": FILE_VERSION, "characters": characters, "names": names }).to_string()
     }
 
     /// Reads `friends.json`; any other shape is an error (the caller sets the file aside).
@@ -419,6 +447,16 @@ impl Book {
             trim(&mut character);
             if own != 0 && !character.is_empty() {
                 book.characters.insert(own, character);
+            }
+        }
+        // Optional: a file written before has none.
+        if let Some(names) = root["names"].as_object() {
+            for (own, name) in names {
+                if let (Ok(own), Some(name)) = (own.parse::<u64>(), name.as_str()) {
+                    if own != 0 && !name.is_empty() {
+                        book.own_names.insert(own, name.to_owned());
+                    }
+                }
             }
         }
         Ok(book)
@@ -555,6 +593,32 @@ mod tests {
         assert!(text.contains(r#""seenId":4"#), "{text}");
         let back = Book::from_json(&text).unwrap();
         assert_eq!(conv(&back, 10, 20).seen_id, Some(4));
+    }
+
+    #[test]
+    fn my_own_line_names_my_character_and_the_name_is_in_the_file() {
+        let mut book = sample();
+        let line = |own_name: Option<&str>| Update {
+            own: 10,
+            input: Input::Line {
+                friend: 20,
+                number: 5,
+                time: 300,
+                friend_name: None,
+                from_me: true,
+                own_name: own_name.map(str::to_owned),
+            },
+        };
+        assert_eq!(book.list(10, none).own_name, None);
+        assert!(book.apply(&line(Some("Mina"))));
+        assert_eq!(book.list(10, none).own_name.as_deref(), Some("Mina"));
+        // The same name again changes nothing about the name (the line itself is old news).
+        assert!(!book.apply(&line(Some("Mina"))));
+        let back = Book::from_json(&book.to_json()).unwrap();
+        assert_eq!(back.list(10, none).own_name.as_deref(), Some("Mina"));
+        // A file written before has no names.
+        let old = r#"{"version":1,"characters":{}}"#;
+        assert!(Book::from_json(old).unwrap().is_empty());
     }
 
     fn social(id: u64, name: &str, level: u32, online: bool) -> Social {

@@ -220,6 +220,8 @@ impl Conversation {
 #[serde(rename_all = "camelCase")]
 pub struct ConversationList {
     pub own_uid: u64,
+    /// My character's name, from my own chat lines; `None` until one is seen.
+    pub own_name: Option<String>,
     pub conversations: Vec<Conversation>,
 }
 

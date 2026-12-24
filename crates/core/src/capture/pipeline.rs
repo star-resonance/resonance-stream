@@ -460,6 +460,8 @@ fn conversation_line(chat: &ChatMessage) -> Option<Update> {
             friend_name: (chat.uid == friend && !chat.nickname.is_empty())
                 .then(|| chat.nickname.clone()),
             from_me: chat.uid == chat.own_uid,
+            own_name: (chat.uid == chat.own_uid && !chat.nickname.is_empty())
+                .then(|| chat.nickname.clone()),
         },
     })
 }
@@ -467,6 +469,25 @@ fn conversation_line(chat: &ChatMessage) -> Option<Update> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn my_own_line_gives_my_name_to_the_book_and_a_friends_line_does_not() {
+        let line = |uid: u64, target_uid: u64| ChatMessage {
+            channel: Channel::Friend,
+            uid,
+            target_uid,
+            own_uid: 10,
+            sequence_id: 5,
+            nickname: format!("name{uid}"),
+            ..Default::default()
+        };
+        let own_name = |chat: &ChatMessage| match conversation_line(chat).unwrap().input {
+            Input::Line { own_name, .. } => own_name,
+            _ => unreachable!(),
+        };
+        assert_eq!(own_name(&line(10, 20)).as_deref(), Some("name10"));
+        assert_eq!(own_name(&line(20, 10)), None);
+    }
     use etherparse::PacketBuilder;
     use ruzstd::encoding::{compress_to_vec, CompressionLevel};
     use std::collections::HashMap;

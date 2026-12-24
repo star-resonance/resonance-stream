@@ -127,6 +127,7 @@ pub fn clear(app: &AppHandle) {
             event::CONVERSATIONS_CHANGED,
             ConversationList {
                 own_uid: own,
+                own_name: None,
                 conversations: Vec::new(),
             },
         );
