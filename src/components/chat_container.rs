@@ -192,6 +192,12 @@ pub fn ChatContainer() -> impl IntoView {
                             key=|sig| sig.with_untracked(|m| m.pid)
                             children=move |sig| view! { <ChatRow sig=sig /> }
                         />
+                        // A friend tab starts empty after a restart (friend messages are not saved).
+                        <Show when=move || Tab::from_label(&signals.config.active_tab.get()).is_friend() && filtered_chat.get().is_empty()>
+                            <div class="px-3 py-6 text-center text-xs text-base-content/50">
+                                {crate::friend_view::EMPTY_LINE}
+                            </div>
+                        </Show>
                     }
                 >
                     <For

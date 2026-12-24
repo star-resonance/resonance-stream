@@ -3,6 +3,7 @@
 //! Nothing here holds a message text.
 
 use crate::chat_view::Tab;
+use crate::ui_types::{Channel, ChatMessage};
 use resonance_types::{Conversation, ConversationList, FriendTab, MAX_FRIEND_TABS};
 
 /// The name of a friend whose name is not known.
@@ -264,6 +265,37 @@ pub fn should_mark(
     }
     let c = find(lists, own, friend)?;
     (c.last_id > c.seen_id.unwrap_or(0)).then_some((own, friend, c.last_id))
+}
+
+/// The friend my own friend line went to; `None` for any other line, and for a line of mine
+/// whose own ID or target is not known.
+pub fn sent_to(m: &ChatMessage) -> Option<u64> {
+    (m.channel == Channel::Friend && m.own_uid != 0 && m.uid == m.own_uid && m.target_uid != 0)
+        .then_some(m.target_uid)
+}
+
+/// What a row shows as the sender: the nickname, except on 전체 and the custom tab, where my own
+/// whisper says who it went to: `나 → 이름`.
+pub fn row_name(m: &ChatMessage, tab: Tab, lists: &[ConversationList]) -> String {
+    match (tab, sent_to(m)) {
+        (Tab::All | Tab::Custom, Some(friend)) => {
+            let name = find(lists, m.own_uid, friend)
+                .and_then(|c| c.name.as_deref())
+                .filter(|n| !n.is_empty())
+                .unwrap_or(UNKNOWN_NAME);
+            format!("나 → {name}")
+        }
+        _ => m.nickname.clone(),
+    }
+}
+
+/// The tab the title bar's compact button switches to, or `None` to keep the active one: the
+/// system tab and a friend tab stay; any other goes to the custom tab.
+pub fn compact_switch(active: &str) -> Option<Tab> {
+    match Tab::parse(active) {
+        Some(Tab::System | Tab::Friend(..)) => None,
+        _ => Some(Tab::Custom),
+    }
 }
 
 #[cfg(test)]
@@ -588,5 +620,64 @@ mod tests {
         let names: Vec<_> = tabs.iter().map(|t| t.name.as_str()).collect();
         assert_eq!(names, ["Amber", "saved21", "saved22"]);
         assert!(!refresh_names(&mut tabs, &lists), "nothing left to change");
+    }
+
+    fn my_whisper(target: u64) -> ChatMessage {
+        ChatMessage {
+            channel: Channel::Friend,
+            uid: 10,
+            own_uid: 10,
+            target_uid: target,
+            nickname: "Mina".into(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn my_own_line_says_who_it_went_to_on_the_all_and_custom_tabs_only() {
+        let lists = [list(10, None, vec![conv(10, 20, Some("Amber"), 1, 1)])];
+        let m = my_whisper(20);
+        assert_eq!(sent_to(&m), Some(20));
+        assert_eq!(row_name(&m, Tab::All, &lists), "나 → Amber");
+        assert_eq!(row_name(&m, Tab::Custom, &lists), "나 → Amber");
+        // On the friend's own tab, and on a channel tab, it is the nickname as ever.
+        assert_eq!(row_name(&m, Tab::Friend(10, 20), &lists), "Mina");
+        assert_eq!(row_name(&m, Tab::Channel(Channel::World), &lists), "Mina");
+        // A friend not in the lists yet.
+        assert_eq!(
+            row_name(&my_whisper(99), Tab::All, &lists),
+            format!("나 → {UNKNOWN_NAME}")
+        );
+    }
+
+    #[test]
+    fn only_my_own_friend_lines_with_a_target_are_sent_lines() {
+        let theirs = ChatMessage {
+            uid: 20,
+            target_uid: 10,
+            ..my_whisper(10)
+        };
+        assert_eq!(sent_to(&theirs), None);
+        let no_own = ChatMessage {
+            own_uid: 0,
+            ..my_whisper(20)
+        };
+        assert_eq!(sent_to(&no_own), None);
+        let no_target = my_whisper(0);
+        assert_eq!(sent_to(&no_target), None);
+        let world = ChatMessage {
+            channel: Channel::World,
+            ..my_whisper(20)
+        };
+        assert_eq!(sent_to(&world), None);
+        assert_eq!(row_name(&theirs, Tab::All, &[]), theirs.nickname);
+    }
+
+    #[test]
+    fn the_compact_button_keeps_a_friend_tab_and_the_system_tab() {
+        assert_eq!(compact_switch("FRIEND:10:20"), None);
+        assert_eq!(compact_switch("시스템"), None);
+        assert_eq!(compact_switch("전체"), Some(Tab::Custom));
+        assert_eq!(compact_switch("길드"), Some(Tab::Custom));
     }
 }

@@ -7,7 +7,8 @@ mod ruby;
 
 use self::menus::{MessageMenu, SenderMenu};
 use self::ruby::{ask_ruby, cached, render_emphasized, render_original};
-use crate::chat_view::{compact_original_class, relative_time, translation_pending};
+use crate::chat_view::{compact_original_class, relative_time, translation_pending, Tab};
+use crate::friend_view;
 use crate::readability::{
     box_name, channel_colors, needs_backing, row_palette, ORIGINAL_TEXT, TEXT_BOX,
 };
@@ -146,6 +147,17 @@ pub fn ChatRow(sig: ArcRwSignal<ChatMessage>) -> impl IntoView {
         }
         ask_ruby(&text, set_ruby);
     });
+    // The sender as the row shows it: my own whisper says who it went to on 전체 and the custom tab.
+    let sender_name = move || {
+        if sig.with(|m| friend_view::sent_to(m).is_none()) {
+            return sig.with(|m| m.nickname.clone());
+        }
+        let tab = Tab::from_label(&signals.config.active_tab.get());
+        signals
+            .chat
+            .conversations
+            .with(|lists| sig.with(|m| friend_view::row_name(m, tab, lists)))
+    };
     let dots = || view! { <span class="loading loading-dots loading-xs ml-1.5 align-middle opacity-50"></span> };
 
     view! {
@@ -178,7 +190,7 @@ pub fn ChatRow(sig: ArcRwSignal<ChatMessage>) -> impl IntoView {
                                     style=move || format!("font-size: {}px;", signals.config.font_size.get().saturating_sub(2).max(10))
                                     on:click=toggle_name
                                 >
-                                    {move || sig.with(|m| m.nickname.clone())}
+                                    {sender_name}
                                     {move || sig.with(|m| m.nickname_romaji.clone()).map(|r| view! {
                                         <span class=move || format!("ml-1 font-normal {}", palette.get().meta)>{r}</span>
                                     })}
@@ -252,7 +264,7 @@ pub fn ChatRow(sig: ArcRwSignal<ChatMessage>) -> impl IntoView {
                                 format!("font-semibold cursor-pointer hover:underline {color}")
                             }
                             on:click=toggle_name
-                        >{move || sig.with(|m| m.nickname.clone())}</span>
+                        >{sender_name}</span>
                         <span class="text-white/40 mr-1">":"</span>
                         <span class=text_class on:click=toggle_text on:mousedown=note_pointer_down>
                         {move || {

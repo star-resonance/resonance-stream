@@ -1,5 +1,5 @@
-use crate::chat_view::Tab;
 use crate::components::icons::{self, icon};
+use crate::friend_view::compact_switch;
 use crate::readability::{title_bar_bg, WINDOW_BUTTON, WINDOW_BUTTON_CLOSE};
 use crate::status_view::{sniffer_status, translator_status};
 use crate::store::{AppActions, AppSignals};
@@ -139,8 +139,9 @@ pub fn TitleBar() -> impl IntoView {
                     <button class=WINDOW_BUTTON title="컴팩트 모드"
                         on:click=move |_| {
                             store.config.set_compact_mode.set(true);
-                            if store.config.active_tab.get_untracked() != Tab::System.label() {
-                                store.config.set_active_tab.set(Tab::Custom.label().to_string());
+                            // The system tab and a friend tab stay open; any other goes to the custom tab.
+                            if let Some(tab) = compact_switch(&store.config.active_tab.get_untracked()) {
+                                store.config.set_active_tab.set(tab.stored());
                             }
                             actions.save_config.dispatch(());
                         }>
