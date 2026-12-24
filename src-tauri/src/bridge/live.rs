@@ -280,14 +280,6 @@ async fn handle(app: &AppHandle, client: &Client, topic: &str, payload: &[u8]) {
             let lists = crate::commands::conversations(app);
             answer_data(serde_json::to_value(lists).unwrap_or(Value::Null));
         }
-        Command::MarkConversationSeen {
-            own_uid,
-            friend_uid,
-            number,
-        } => {
-            crate::io::friends::mark_seen(app, *own_uid, *friend_uid, *number);
-            answer(Ok(()));
-        }
         Command::ClearHistory => {
             crate::commands::clear_history(app);
             answer(Ok(()));
