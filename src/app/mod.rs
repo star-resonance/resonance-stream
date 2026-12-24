@@ -85,7 +85,7 @@ pub fn App() -> impl IntoView {
 
     // This automatically runs on startup, AND anytime either variable is changed from anywhere!
     sync_tray_menu(signals);
-    sync_friend_seen(signals);
+    sync_friend_seen(signals, actions);
 
     // --- TICKER FOR RELATIVE TIME ---
     // Updates the global current_time signal every 10 seconds

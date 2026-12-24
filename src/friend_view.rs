@@ -210,6 +210,22 @@ pub fn find<'a>(lists: &'a [ConversationList], own: u64, friend: u64) -> Option<
         .find(|c| c.friend_uid == friend)
 }
 
+/// Keeps the saved names of the open tabs up to date with the conversations; whether any
+/// changed (the settings are then saved).
+pub fn refresh_names(tabs: &mut [FriendTab], lists: &[ConversationList]) -> bool {
+    let mut changed = false;
+    for tab in tabs.iter_mut() {
+        let name = find(lists, tab.own_uid, tab.friend_uid)
+            .and_then(|c| c.name.as_deref())
+            .filter(|n| !n.is_empty());
+        if let Some(name) = name.filter(|n| *n != tab.name) {
+            tab.name = name.to_owned();
+            changed = true;
+        }
+    }
+    changed
+}
+
 /// A `conversations-changed` event: that character's whole list replaces the one held (or
 /// joins the others).
 pub fn apply_event(held: &mut Vec<ConversationList>, list: ConversationList) {
@@ -558,5 +574,19 @@ mod tests {
         assert_eq!(should_mark(Tab::All, &lists, true, true), None);
         assert_eq!(should_mark(Tab::Friend(10, 99), &lists, true, true), None);
         assert_eq!(should_mark(Tab::Friend(11, 20), &lists, true, true), None);
+    }
+
+    #[test]
+    fn a_saved_name_follows_the_conversation_but_never_becomes_empty() {
+        let lists = [list(
+            10,
+            None,
+            vec![conv(10, 20, Some("Amber"), 1, 1), conv(10, 21, None, 1, 1)],
+        )];
+        let mut tabs = vec![tab(10, 20), tab(10, 21), tab(10, 22)];
+        assert!(refresh_names(&mut tabs, &lists));
+        let names: Vec<_> = tabs.iter().map(|t| t.name.as_str()).collect();
+        assert_eq!(names, ["Amber", "saved21", "saved22"]);
+        assert!(!refresh_names(&mut tabs, &lists), "nothing left to change");
     }
 }
