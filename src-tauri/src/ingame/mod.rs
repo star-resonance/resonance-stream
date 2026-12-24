@@ -29,8 +29,8 @@ use resonance_types::ingame_pipe::SendTarget;
 use resonance_types::ipc::{GameClient, SendVerdict};
 use resonance_types::SendChatChannel;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::LazyLock;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::{Arc, LazyLock};
 use tauri::{AppHandle, State};
 
 /// Spacing between sends, one window per client. `std` mutexes: the flow keeps a client's
@@ -99,6 +99,10 @@ const SOURCE: &str = "게임 내 전송";
 #[cfg_attr(not(windows), allow(dead_code))]
 struct AppBackend {
     app: AppHandle,
+    /// A friend send names the game it was found in (0: none). The pid picked at the send must
+    /// still be a running game, so a game that closed meanwhile can never be replaced by
+    /// another character's.
+    pin: Arc<AtomicU32>,
 }
 
 /// The file the app loads: the debug override, else the module of this version in the data folder.
@@ -167,6 +171,11 @@ impl SendBackend for AppBackend {
     ) -> Result<Option<u32>, SendError> {
         let clients = win::find_clients()?;
         let pid = pick_target(&clients, target)?;
+        match self.pin.load(Ordering::SeqCst) {
+            0 => {}
+            pinned if pinned == pid => {}
+            _ => return Err(SendError::NoCharacterGame),
+        }
         let mut sessions = SESSIONS.lock();
         // A session of a game that has closed goes first (closing its pipe).
         sessions.retain_live(&clients);
@@ -217,7 +226,10 @@ pub fn send_chat(
         setting_on,
         &SPACING,
         &VERDICT,
-        &mut AppBackend { app },
+        &mut AppBackend {
+            app,
+            pin: Arc::default(),
+        },
         client,
         SendTarget::Public(channel),
         &text,
@@ -227,18 +239,19 @@ pub fn send_chat(
 /// The client key of the one game that plays `own_uid`, found now: `None` when it is the only
 /// game running (the key `send_chat` uses then), else its pid. No game, an unknown character or
 /// two games with the same one is [`SendError::NoCharacterGame`]; nothing falls back.
-fn game_of_character(own_uid: u64) -> Result<Option<u32>, SendError> {
+fn game_of_character(own_uid: u64, pin: &AtomicU32) -> Result<Option<u32>, SendError> {
     #[cfg(windows)]
     {
         let pids = win::find_clients().map_err(|_| SendError::NoCharacterGame)?;
         let rows = win::tcp::chat_connections();
         let pid = pid_of_character(&pids, &rows, &CLIENTS.lock(), own_uid)
             .ok_or(SendError::NoCharacterGame)?;
+        pin.store(pid, Ordering::SeqCst);
         Ok(if pids.len() == 1 { None } else { Some(pid) })
     }
     #[cfg(not(windows))]
     {
-        let _ = own_uid;
+        let _ = (own_uid, pin);
         Err(SendError::NoCharacterGame)
     }
 }
@@ -255,12 +268,14 @@ pub fn send_friend_chat(
     text: String,
 ) -> Result<SendVerdict, String> {
     let setting_on = state.config.read().ingame_send;
+    let pin = Arc::new(AtomicU32::new(0));
+    let found = Arc::clone(&pin);
     send_friend_chat_flow(
         setting_on,
         &SPACING,
         &VERDICT,
-        &mut AppBackend { app },
-        game_of_character,
+        &mut AppBackend { app, pin },
+        move |uid| game_of_character(uid, &found),
         own_uid,
         friend_uid,
         &text,
