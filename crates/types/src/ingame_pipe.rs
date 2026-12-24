@@ -558,7 +558,10 @@ mod tests {
         );
         let t = SendTarget::Friend(uid);
         assert_eq!((t.channel_name(), t.target_id()), ("friend", Some(77)));
-        assert_eq!(SendTarget::from_wire(t.channel_name(), t.target_id()), Ok(t));
+        assert_eq!(
+            SendTarget::from_wire(t.channel_name(), t.target_id()),
+            Ok(t)
+        );
     }
 
     #[test]

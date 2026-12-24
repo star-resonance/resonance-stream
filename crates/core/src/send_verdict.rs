@@ -5,6 +5,8 @@
 //! target, so the caller gives the key a send was registered under.
 
 use crate::protocol::rpc_return::{RpcReturn, SendOutcome};
+use resonance_types::ingame_pipe::SendTarget;
+#[cfg(test)]
 use resonance_types::SendChatChannel;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -39,7 +41,7 @@ pub enum Verdict {
 pub struct Resolved {
     pub client: ClientKey,
     pub call_id: u32,
-    pub channel: SendChatChannel,
+    pub channel: SendTarget,
     pub verdict: Verdict,
     /// The exact time until the server's `cd_end_time`, for the cooldown gate.
     pub cooldown: Option<Duration>,
@@ -97,7 +99,7 @@ type Key = (ClientKey, u32);
 /// most [`MAX_TRACKED`] entries.
 #[derive(Debug, Default)]
 pub struct VerdictMatcher {
-    pending: HashMap<Key, (SendChatChannel, Instant)>,
+    pending: HashMap<Key, (SendTarget, Instant)>,
     /// Returns of the DLL's id range that came before their send was registered:
     /// the Return, the fallback it came with, its arrival.
     early: HashMap<Key, (RpcReturn, Option<u64>, Instant)>,
@@ -111,7 +113,7 @@ impl VerdictMatcher {
         &mut self,
         client: ClientKey,
         call_id: u32,
-        channel: SendChatChannel,
+        channel: SendTarget,
         sent_at: Instant,
     ) -> Vec<Resolved> {
         let key = (client, call_id);
@@ -215,7 +217,7 @@ impl VerdictMatcher {
     }
 }
 
-fn not_confirmed((client, call_id): Key, channel: SendChatChannel) -> Resolved {
+fn not_confirmed((client, call_id): Key, channel: SendTarget) -> Resolved {
     Resolved {
         client,
         call_id,
@@ -230,7 +232,7 @@ mod tests {
     use super::*;
 
     const T: u64 = 1_790_000_005;
-    const W: SendChatChannel = SendChatChannel::World;
+    const W: SendTarget = SendTarget::Public(SendChatChannel::World);
     const C: u32 = 0x8000_0011;
     const A: ClientKey = Some(7);
 
@@ -354,7 +356,7 @@ mod tests {
     fn resolved(
         client: ClientKey,
         call_id: u32,
-        channel: SendChatChannel,
+        channel: SendTarget,
         verdict: Verdict,
     ) -> Resolved {
         Resolved {
@@ -550,14 +552,14 @@ mod tests {
         let t0 = Instant::now();
         let (a, b) = (Some(7), Some(42));
         m.register(a, C, W, t0);
-        m.register(b, C, SendChatChannel::Party, t0);
+        m.register(b, C, SendTarget::Public(SendChatChannel::Party), t0);
         let fb = Some(T * 1000 - 3000);
         let got = m
             .on_return(b, &ret(C, 5211, T, None), fb, t0 + ms(10))
             .unwrap();
         assert_eq!(
             (got.client, got.channel, got.verdict),
-            (b, SendChatChannel::Party, cooldown(3))
+            (b, SendTarget::Public(SendChatChannel::Party), cooldown(3))
         );
         assert_eq!(m.pending_len(), 1);
         assert_eq!(

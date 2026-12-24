@@ -23,6 +23,7 @@ use resonance_core::ingame_sessions::Sessions;
 use resonance_core::send_hub::endpoints_of;
 use resonance_core::send_hub::VerdictHub;
 use resonance_core::send_text::ClientSpacing;
+use resonance_types::ingame_pipe::SendTarget;
 use resonance_types::ipc::{GameClient, SendVerdict};
 use resonance_types::SendChatChannel;
 use std::path::PathBuf;
@@ -159,7 +160,7 @@ impl SendBackend for AppBackend {
     fn send(
         &mut self,
         target: Option<u32>,
-        channel: SendChatChannel,
+        to: SendTarget,
         text: &str,
     ) -> Result<Option<u32>, SendError> {
         let clients = win::find_clients()?;
@@ -177,7 +178,7 @@ impl SendBackend for AppBackend {
         })?;
         // Before the DLL is called: the Return can come before its reply is read.
         VERDICT.learn_route(target, &endpoints_of(&win::tcp::chat_connections(), pid));
-        let (result, dropped) = session.send(channel, text);
+        let (result, dropped) = session.send(to, text);
         if dropped {
             // Closing the pipe makes the DLL unload itself; the next send reconnects.
             sessions.drop_pid(pid);
@@ -191,7 +192,7 @@ impl SendBackend for AppBackend {
     fn send(
         &mut self,
         _target: Option<u32>,
-        _channel: SendChatChannel,
+        _to: SendTarget,
         _text: &str,
     ) -> Result<Option<u32>, SendError> {
         Err(SendError::OpenFailed)
@@ -216,7 +217,7 @@ pub fn send_chat(
         &VERDICT,
         &mut AppBackend { app },
         client,
-        channel,
+        SendTarget::Public(channel),
         &text,
     )
 }

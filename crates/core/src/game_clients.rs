@@ -267,6 +267,7 @@ mod tests {
     use crate::ingame_send::{pick_target, send_chat_flow, SendBackend, SendError};
     use crate::protocol::own_player::OwnPlayer;
     use crate::send_text::ClientSpacing;
+    use resonance_types::ingame_pipe::SendTarget;
     use resonance_types::ipc::GameClient;
     use resonance_types::SendChatChannel;
     use std::time::{Duration, Instant};
@@ -546,7 +547,7 @@ mod tests {
         fn send(
             &mut self,
             target: Option<u32>,
-            _channel: SendChatChannel,
+            _channel: SendTarget,
             _text: &str,
         ) -> Result<Option<u32>, SendError> {
             self.0.push(target);
@@ -568,7 +569,7 @@ mod tests {
             &crate::send_hub::VerdictHub::default(),
             &mut fake,
             Some(target),
-            SendChatChannel::World,
+            SendTarget::Public(SendChatChannel::World),
             "hi",
         )
         .unwrap();

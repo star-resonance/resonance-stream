@@ -8,12 +8,15 @@
 
 use crate::send_hub::VerdictHub;
 use crate::send_text::ClientSpacing;
+use resonance_types::ingame_pipe::SendTarget;
 use resonance_types::ingame_pipe::{
     decode_reply, encode_request, ErrorCode, LineBuffer, Reply, Request, PIPE_PROTOCOL_VERSION,
     WRITE_TIMEOUT_MS,
 };
 use resonance_types::ipc::SendVerdict;
-use resonance_types::{prepare_text, SendChatChannel, SendTextError};
+#[cfg(test)]
+use resonance_types::SendChatChannel;
+use resonance_types::{prepare_text, SendTextError};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 use std::fmt;
@@ -486,7 +489,7 @@ pub trait SendBackend {
     fn send(
         &mut self,
         target: Option<u32>,
-        channel: SendChatChannel,
+        to: SendTarget,
         text: &str,
     ) -> Result<Option<u32>, SendError>;
 }
@@ -503,7 +506,7 @@ pub fn send_chat_flow(
     hub: &VerdictHub,
     backend: &mut impl SendBackend,
     target: Option<u32>,
-    channel: SendChatChannel,
+    to: SendTarget,
     text: &str,
 ) -> Result<SendVerdict, String> {
     let mut run = || -> Result<SendVerdict, SendError> {
@@ -513,25 +516,25 @@ pub fn send_chat_flow(
         let prepared = prepare_text(text)?;
         // The server's cooldown, learned from an earlier Return: refused here, nothing is sent
         // and no spacing window starts.
-        if let Err(refused) = hub.check(target, channel, Instant::now()) {
+        if let Err(refused) = hub.check(target, to, Instant::now()) {
             return Ok(refused.into());
         }
         let slot = spacing.slot(target, Instant::now());
         let mut guard = slot.lock().unwrap_or_else(PoisonError::into_inner);
         guard.allow(Instant::now())?;
-        let call_id = backend.send(target, channel, &prepared)?;
+        let call_id = backend.send(target, to, &prepared)?;
         let sent_at = Instant::now();
         guard.record_success(sent_at);
         // The guard covers the DLL call only: the wait below must not hold the next send back.
         drop(guard);
         log::debug!(
             "chat sent: channel {}, {} units",
-            channel.as_str(),
+            to.channel_name(),
             prepared.encode_utf16().count()
         );
         Ok(match call_id {
             Some(id) => {
-                hub.register(target, id, channel, sent_at);
+                hub.register(target, id, to, sent_at);
                 hub.wait(target, id, Instant::now, sent_at).into()
             }
             // An older DLL answers with no call id: that send cannot be matched.
@@ -539,7 +542,7 @@ pub fn send_chat_flow(
         })
     };
     run().map_err(|e| {
-        log::debug!("chat not sent: channel {}: {e}", channel.as_str());
+        log::debug!("chat not sent: channel {}: {e}", to.channel_name());
         e.to_string()
     })
 }
@@ -1300,7 +1303,7 @@ mod tests {
         let mut host = FakeHost::happy();
         let other = Reply::Hello {
             id: 1,
-            version: 2,
+            version: 1,
             dll: "x".into(),
         };
         host.hellos = VecDeque::from([Ok(other.clone()), Ok(other)]);
@@ -1316,7 +1319,7 @@ mod tests {
         spacing: &ClientSpacing,
         backend: &mut impl SendBackend,
         target: Option<u32>,
-        channel: SendChatChannel,
+        to: SendTarget,
         text: &str,
     ) -> Result<SendVerdict, String> {
         send_chat_flow(
@@ -1325,14 +1328,14 @@ mod tests {
             &VerdictHub::default(),
             backend,
             target,
-            channel,
+            to,
             text,
         )
     }
 
     #[derive(Default)]
     struct FakeBackend {
-        calls: Vec<(SendChatChannel, String)>,
+        calls: Vec<(SendTarget, String)>,
         targets: Vec<Option<u32>>,
         result: Option<SendError>,
         sleep: Duration,
@@ -1344,7 +1347,7 @@ mod tests {
         fn send(
             &mut self,
             target: Option<u32>,
-            channel: SendChatChannel,
+            channel: SendTarget,
             text: &str,
         ) -> Result<Option<u32>, SendError> {
             self.targets.push(target);
@@ -1363,7 +1366,7 @@ mod tests {
         fn send(
             &mut self,
             target: Option<u32>,
-            channel: SendChatChannel,
+            channel: SendTarget,
             text: &str,
         ) -> Result<Option<u32>, SendError> {
             self.0.lock().unwrap().send(target, channel, text)
@@ -1383,7 +1386,14 @@ mod tests {
         let spacing = ClientSpacing::default();
         let mut backend = FakeBackend::default();
         let go = |backend: &mut FakeBackend, t| {
-            flow(true, &spacing, backend, t, SendChatChannel::Say, "hi")
+            flow(
+                true,
+                &spacing,
+                backend,
+                t,
+                SendTarget::Public(SendChatChannel::Say),
+                "hi",
+            )
         };
         assert_eq!(go(&mut backend, Some(7)), Ok(SendVerdict::NotConfirmed));
         assert_eq!(go(&mut backend, Some(42)), Ok(SendVerdict::NotConfirmed));
@@ -1400,7 +1410,7 @@ mod tests {
                 &spacing_none,
                 &mut backend,
                 t,
-                SendChatChannel::Say,
+                SendTarget::Public(SendChatChannel::Say),
                 "hi",
             )
         };
@@ -1415,7 +1425,16 @@ mod tests {
             result: Some(SendError::ClientGone),
             ..Default::default()
         };
-        let go = |b: &mut FakeBackend| flow(true, &spacing, b, Some(7), SendChatChannel::Say, "hi");
+        let go = |b: &mut FakeBackend| {
+            flow(
+                true,
+                &spacing,
+                b,
+                Some(7),
+                SendTarget::Public(SendChatChannel::Say),
+                "hi",
+            )
+        };
         assert!(go(&mut backend).is_err());
         backend.result = None;
         assert_eq!(go(&mut backend), Ok(SendVerdict::NotConfirmed));
@@ -1430,7 +1449,7 @@ mod tests {
             &spacing,
             &mut backend,
             None,
-            SendChatChannel::Say,
+            SendTarget::Public(SendChatChannel::Say),
             "hi",
         );
         assert_eq!(got, Err(SendError::SettingOff.to_string()));
@@ -1446,7 +1465,7 @@ mod tests {
             &spacing,
             &mut backend,
             Some(7),
-            SendChatChannel::Say,
+            SendTarget::Public(SendChatChannel::Say),
             "hi",
         );
         assert_eq!(got, Ok(SendVerdict::NotConfirmed));
@@ -1456,7 +1475,7 @@ mod tests {
             &spacing,
             &mut backend,
             None,
-            SendChatChannel::Say,
+            SendTarget::Public(SendChatChannel::Say),
             "hi",
         );
         assert_eq!(got, Ok(SendVerdict::NotConfirmed));
@@ -1472,7 +1491,7 @@ mod tests {
             &spacing,
             &mut backend,
             None,
-            SendChatChannel::Say,
+            SendTarget::Public(SendChatChannel::Say),
             "   ",
         );
         assert_eq!(got, Err("보낼 내용이 없습니다.".to_string()));
@@ -1482,7 +1501,7 @@ mod tests {
             &spacing,
             &mut backend,
             None,
-            SendChatChannel::Say,
+            SendTarget::Public(SendChatChannel::Say),
             &long,
         );
         assert_eq!(got, Err(SendTextError::TooLong { len: 141 }.to_string()));
@@ -1498,18 +1517,21 @@ mod tests {
             &spacing,
             &mut backend,
             None,
-            SendChatChannel::Guild,
+            SendTarget::Public(SendChatChannel::Guild),
             "  hi\n",
         );
         assert_eq!(got, Ok(SendVerdict::NotConfirmed));
-        assert_eq!(backend.calls, [(SendChatChannel::Guild, "hi".to_string())]);
+        assert_eq!(
+            backend.calls,
+            [(SendTarget::Public(SendChatChannel::Guild), "hi".to_string())]
+        );
 
         let again = flow(
             true,
             &spacing,
             &mut backend,
             None,
-            SendChatChannel::Guild,
+            SendTarget::Public(SendChatChannel::Guild),
             "hi",
         );
         assert!(again.unwrap_err().starts_with(&too_soon_sentence()));
@@ -1528,7 +1550,7 @@ mod tests {
             &spacing,
             &mut backend,
             None,
-            SendChatChannel::Say,
+            SendTarget::Public(SendChatChannel::Say),
             "hi",
         );
         assert_eq!(got, Err(code_text(ErrorCode::NoClient).to_string()));
@@ -1537,7 +1559,7 @@ mod tests {
             &spacing,
             &mut backend,
             None,
-            SendChatChannel::Say,
+            SendTarget::Public(SendChatChannel::Say),
             "hi",
         );
         assert_eq!(got, Err(code_text(ErrorCode::NoClient).to_string()));
@@ -1561,7 +1583,7 @@ mod tests {
                             &spacing,
                             &mut shared,
                             None,
-                            SendChatChannel::Say,
+                            SendTarget::Public(SendChatChannel::Say),
                             "hi",
                         )
                     })
@@ -1593,7 +1615,7 @@ mod tests {
             &spacing,
             &mut backend,
             None,
-            SendChatChannel::Say,
+            SendTarget::Public(SendChatChannel::Say),
             "hi",
         );
         assert_eq!(got, Ok(SendVerdict::NotConfirmed));
@@ -1674,7 +1696,7 @@ mod tests {
                 &hub,
                 &mut backend,
                 None,
-                SendChatChannel::World,
+                SendTarget::Public(SendChatChannel::World),
                 "hi",
             )
         })
@@ -1699,14 +1721,14 @@ mod tests {
         let hub = VerdictHub::default();
         hub.gate.arm(
             None,
-            SendChatChannel::World,
+            SendTarget::Public(SendChatChannel::World),
             Duration::from_secs(5),
             Instant::now(),
         );
         let spacing = ClientSpacing::default();
         let mut backend = FakeBackend::default();
         let mut go = |t, c| send_chat_flow(true, &spacing, &hub, &mut backend, t, c, "hi");
-        match go(None, SendChatChannel::World) {
+        match go(None, SendTarget::Public(SendChatChannel::World)) {
             Ok(SendVerdict::Cooldown { remaining_secs }) => {
                 assert!((1..=5).contains(&remaining_secs))
             }
@@ -1714,15 +1736,15 @@ mod tests {
         }
         // Not started: the spacing slot is free, so Say to the same client goes right away.
         assert_eq!(
-            go(None, SendChatChannel::Say),
+            go(None, SendTarget::Public(SendChatChannel::Say)),
             Ok(SendVerdict::NotConfirmed)
         );
         assert_eq!(
-            go(Some(42), SendChatChannel::World),
+            go(Some(42), SendTarget::Public(SendChatChannel::World)),
             Ok(SendVerdict::NotConfirmed)
         );
         assert_eq!(
-            go(Some(43), SendChatChannel::Party),
+            go(Some(43), SendTarget::Public(SendChatChannel::Party)),
             Ok(SendVerdict::NotConfirmed)
         );
         assert_eq!(
@@ -1741,7 +1763,7 @@ mod tests {
             &ClientSpacing::default(),
             &mut backend,
             None,
-            SendChatChannel::World,
+            SendTarget::Public(SendChatChannel::World),
             "hi",
         );
         assert_eq!(got, Ok(SendVerdict::NotConfirmed));
@@ -1760,7 +1782,7 @@ mod tests {
             &ClientSpacing::default(),
             &mut backend,
             None,
-            SendChatChannel::World,
+            SendTarget::Public(SendChatChannel::World),
             "hi",
         );
         assert_eq!(got, Ok(SendVerdict::NotConfirmed));
@@ -1782,7 +1804,7 @@ mod tests {
             &hub,
             &mut backend,
             None,
-            SendChatChannel::Say,
+            SendTarget::Public(SendChatChannel::Say),
             "hi",
         );
         assert_eq!(off, Err(SendError::SettingOff.to_string()));
@@ -1792,7 +1814,7 @@ mod tests {
             &hub,
             &mut backend,
             None,
-            SendChatChannel::Say,
+            SendTarget::Public(SendChatChannel::Say),
             "  ",
         );
         assert_eq!(empty, Err("보낼 내용이 없습니다.".to_string()));
@@ -1803,13 +1825,21 @@ mod tests {
             &hub,
             &mut backend,
             None,
-            SendChatChannel::Say,
+            SendTarget::Public(SendChatChannel::Say),
             "hi",
         );
         assert_eq!(gone, Err(SendError::ClientGone.to_string()));
         backend.result = None;
         let go = |b: &mut FakeBackend| {
-            send_chat_flow(true, &spacing, &hub, b, None, SendChatChannel::Say, "hi")
+            send_chat_flow(
+                true,
+                &spacing,
+                &hub,
+                b,
+                None,
+                SendTarget::Public(SendChatChannel::Say),
+                "hi",
+            )
         };
         // The Err above did not start the window; a success does, and the next is TooSoon.
         let first = std::thread::scope(|s| {
@@ -1838,7 +1868,7 @@ mod tests {
                     &hub,
                     &mut b,
                     None,
-                    SendChatChannel::Say,
+                    SendTarget::Public(SendChatChannel::Say),
                     "hi",
                 )
             });
@@ -1851,7 +1881,7 @@ mod tests {
                 &hub,
                 &mut b,
                 None,
-                SendChatChannel::Say,
+                SendTarget::Public(SendChatChannel::Say),
                 "hi",
             );
             assert!(second.unwrap_err().starts_with(&too_soon_sentence()));
