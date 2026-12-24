@@ -73,7 +73,7 @@ impl MessageProcessor {
         chat.uid.hash(&mut hasher);
         chat.message.hash(&mut hasher);
         chat.timestamp.hash(&mut hasher);
-
+        chat.target_uid.hash(&mut hasher);
         Some(hasher.finish())
     }
 
