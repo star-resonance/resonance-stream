@@ -7,9 +7,10 @@
 use crate::SendChatChannel;
 use serde::{Deserialize, Serialize};
 use std::fmt;
+use std::num::NonZeroU64;
 
 /// The pipe protocol's version, sent in `hello`.
-pub const PIPE_PROTOCOL_VERSION: u32 = 1;
+pub const PIPE_PROTOCOL_VERSION: u32 = 2;
 /// The longest line, not counting its `\n`.
 pub const MAX_LINE_BYTES: usize = 4096;
 /// The longest `detail` of an error reply, in bytes.
@@ -78,6 +79,65 @@ impl ErrorCode {
     }
 }
 
+/// The channel name a message to one friend carries on the pipe.
+pub const FRIEND_CHANNEL: &str = "friend";
+
+/// Where a send goes: a public channel, or one friend whose id is not 0. A friend without
+/// a target cannot be written down, and no public channel can carry one.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SendTarget {
+    Public(SendChatChannel),
+    Friend(NonZeroU64),
+}
+
+// An id is never logged: Debug names the kind only.
+impl fmt::Debug for SendTarget {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            SendTarget::Public(c) => write!(f, "Public({c:?})"),
+            SendTarget::Friend(_) => write!(f, "Friend"),
+        }
+    }
+}
+
+impl SendTarget {
+    /// The `channel` string of the request.
+    pub fn channel_name(self) -> &'static str {
+        match self {
+            SendTarget::Public(c) => c.as_str(),
+            SendTarget::Friend(_) => FRIEND_CHANNEL,
+        }
+    }
+
+    /// The `target` field of the request.
+    pub fn target_id(self) -> Option<u64> {
+        match self {
+            SendTarget::Public(_) => None,
+            SendTarget::Friend(uid) => Some(uid.get()),
+        }
+    }
+
+    /// The one place a pipe `channel` and `target` become a [`SendTarget`]: `friend` needs
+    /// a target that is not 0; any other channel takes none; an unknown channel is refused.
+    /// Every refusal is `BadChannel`, which an old DLL answers too.
+    pub fn from_wire(channel: &str, target: Option<u64>) -> Result<SendTarget, ErrorCode> {
+        if channel == FRIEND_CHANNEL {
+            return target
+                .and_then(NonZeroU64::new)
+                .map(SendTarget::Friend)
+                .ok_or(ErrorCode::BadChannel);
+        }
+        if target.is_some() {
+            return Err(ErrorCode::BadChannel);
+        }
+        SendChatChannel::ALL
+            .into_iter()
+            .find(|c| c.as_str() == channel)
+            .map(SendTarget::Public)
+            .ok_or(ErrorCode::BadChannel)
+    }
+}
+
 /// A request, app to DLL.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "lowercase")]
@@ -90,6 +150,9 @@ pub enum Request {
     Send {
         id: u32,
         channel: String,
+        /// The friend's id, only with the `friend` channel (version 2).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        target: Option<u64>,
         text: String,
     },
     Ping {
@@ -107,6 +170,16 @@ impl Request {
             | Request::Send { id, .. }
             | Request::Ping { id }
             | Request::Bye { id } => *id,
+        }
+    }
+
+    /// The target of a `Send` (see [`SendTarget::from_wire`]).
+    pub fn send_target(&self) -> Result<SendTarget, ErrorCode> {
+        match self {
+            Request::Send {
+                channel, target, ..
+            } => SendTarget::from_wire(channel, *target),
+            _ => Err(ErrorCode::BadRequest),
         }
     }
 
@@ -131,10 +204,16 @@ impl fmt::Debug for Request {
                 .field("id", id)
                 .field("version", version)
                 .finish(),
-            Request::Send { id, channel, text } => f
+            Request::Send {
+                id,
+                channel,
+                target,
+                text,
+            } => f
                 .debug_struct("Send")
                 .field("id", id)
                 .field("channel", channel)
+                .field("has_target", &target.is_some())
                 .field("text_len", &text.len())
                 .finish(),
             Request::Ping { id } => f.debug_struct("Ping").field("id", id).finish(),
@@ -341,7 +420,7 @@ mod tests {
 
     #[test]
     fn constants() {
-        assert_eq!(PIPE_PROTOCOL_VERSION, 1);
+        assert_eq!(PIPE_PROTOCOL_VERSION, 2);
         assert_eq!(MAX_LINE_BYTES, 4096);
         assert_eq!(MAX_DETAIL_BYTES, 256);
         assert_eq!(WRITE_TIMEOUT_MS, 100);
@@ -386,6 +465,7 @@ mod tests {
             Request::Send {
                 id: 2,
                 channel: "world".into(),
+                target: None,
                 text: "hi".into()
             }
         );
@@ -427,8 +507,72 @@ mod tests {
         Request::Send {
             id: 1,
             channel: channel.into(),
+            target: None,
             text: "x".into(),
         }
+    }
+
+    fn friend(channel: &str, target: Option<u64>) -> Request {
+        Request::Send {
+            id: 1,
+            channel: channel.into(),
+            target,
+            text: "x".into(),
+        }
+    }
+
+    #[test]
+    fn send_target_rules() {
+        let uid = NonZeroU64::new(77).unwrap();
+        assert_eq!(
+            friend("friend", Some(77)).send_target(),
+            Ok(SendTarget::Friend(uid))
+        );
+        // friend without a target, or with 0: refused
+        assert_eq!(
+            friend("friend", None).send_target(),
+            Err(ErrorCode::BadChannel)
+        );
+        assert_eq!(
+            friend("friend", Some(0)).send_target(),
+            Err(ErrorCode::BadChannel)
+        );
+        // a target on any other channel: refused
+        for c in SendChatChannel::ALL {
+            assert_eq!(
+                friend(c.as_str(), Some(77)).send_target(),
+                Err(ErrorCode::BadChannel)
+            );
+            assert_eq!(
+                friend(c.as_str(), None).send_target(),
+                Ok(SendTarget::Public(c))
+            );
+        }
+        assert_eq!(
+            friend("Friend", Some(77)).send_target(),
+            Err(ErrorCode::BadChannel)
+        );
+        assert_eq!(
+            Request::Ping { id: 1 }.send_target(),
+            Err(ErrorCode::BadRequest)
+        );
+        let t = SendTarget::Friend(uid);
+        assert_eq!((t.channel_name(), t.target_id()), ("friend", Some(77)));
+        assert_eq!(SendTarget::from_wire(t.channel_name(), t.target_id()), Ok(t));
+    }
+
+    #[test]
+    fn friend_request_round_trips_and_hides_the_id() {
+        let r = friend("friend", Some(123456789));
+        let line = encode_request(&r);
+        assert!(line.contains("\"target\":123456789"));
+        assert_eq!(decode_request(line.trim_end().as_bytes()), Ok(r.clone()));
+        // a public send writes no target field
+        assert!(!encode_request(&send("world")).contains("target"));
+        let shown = format!("{r:?}");
+        assert!(!shown.contains("123456789") && shown.contains("has_target"));
+        let t = SendTarget::Friend(NonZeroU64::new(123456789).unwrap());
+        assert!(!format!("{t:?}").contains("123456789"));
     }
 
     #[test]
@@ -481,13 +625,14 @@ mod tests {
 
     #[test]
     fn encode_requests() {
-        let hello = Request::Hello { id: 1, version: 1 };
+        let hello = Request::Hello { id: 1, version: 2 };
         let line = encode_request(&hello);
-        assert_eq!(line, "{\"op\":\"hello\",\"id\":1,\"version\":1}\n");
+        assert_eq!(line, "{\"op\":\"hello\",\"id\":1,\"version\":2}\n");
         assert_eq!(decode_request(line.trim_end().as_bytes()), Ok(hello));
         let s = Request::Send {
             id: 2,
             channel: "say".into(),
+            target: None,
             text: "あ😀".into(),
         };
         let line = encode_request(&s);
@@ -545,6 +690,7 @@ mod tests {
             Request::Send {
                 id: 1,
                 channel: "world".into(),
+                target: None,
                 text: "secret".into()
             }
         );
