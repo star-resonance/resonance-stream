@@ -493,7 +493,7 @@ pub fn NavBar() -> impl IntoView {
                         "＋"
                         <Show when=move || { signals.chat.conversations.with(|lists| signals.config.friend_tabs.with(|open| outside_unread(lists, open))) > 0 }>
                             <span
-                                class="absolute -top-1 -right-1 min-w-4 h-4 px-1 rounded-full bg-error text-error-content text-[10px] font-bold leading-4 text-center"
+                                class="absolute top-0 right-0 min-w-3.5 h-3.5 px-0.5 rounded-full bg-error text-error-content text-[9px] font-bold leading-[14px] text-center"
                                 title="탭이 없는 친구의 읽지 않은 메시지"
                             >
                                 {move || friend_view::count_text(signals.chat.conversations.with(|lists| signals.config.friend_tabs.with(|open| outside_unread(lists, open))))}
