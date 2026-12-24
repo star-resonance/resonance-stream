@@ -13,10 +13,14 @@
 //! outbound frame. The goldens prove the builder matches that layout, not that
 //! the server accepts it.
 //!
+//! A capture of the game's own whisper (2026-12-23) settled two points: the
+//! service number's high half is zero, and the game writes `msg_type` 0. The
+//! friend form (channel 5, the friend's id in field 2 of the message) is that
+//! capture's layout.
+//!
 //! **NOT VERIFIED** (only a run in the game settles it): the server accepts a
-//! `service_uuid` whose high 32 bits are zero; a caller-chosen `call_id` can
-//! equal one of the game's, so avoiding that is the caller's job; and the
-//! explicit `msg_type` field (`08 00`) is what the game's own client writes.
+//! frame with a caller-chosen `call_id`, which can equal one of the game's, so
+//! avoiding that is the caller's job.
 
 #![no_std]
 
@@ -38,7 +42,7 @@ pub const METHOD_SEND_CHITCHAT_MSG: u32 = 1;
 /// The game's limit on a message, in UTF-16 code units.
 pub const MAX_TEXT_UTF16: usize = 140;
 
-/// A channel the game takes a message on (whispers are not supported).
+/// A public channel the game takes a message on (a friend is a [`Target`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum WireChannel {
     World,
@@ -80,6 +84,35 @@ impl WireChannel {
     }
 }
 
+/// The channel number of a message to a friend, seen in a capture of the game's own whisper.
+pub const WIRE_CHANNEL_FRIEND: u32 = 5;
+
+/// Where a message goes: a public channel, or one friend. A friend always has an id that
+/// is not 0, so a friend message without a target cannot be written down.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Target {
+    Public(WireChannel),
+    Friend(core::num::NonZeroU64),
+}
+
+impl Target {
+    /// The `channel_type` written on the wire.
+    pub fn channel_value(self) -> u32 {
+        match self {
+            Target::Public(c) => c.value(),
+            Target::Friend(_) => WIRE_CHANNEL_FRIEND,
+        }
+    }
+
+    /// The name the pipe carries.
+    pub fn name(self) -> &'static str {
+        match self {
+            Target::Public(c) => c.name(),
+            Target::Friend(_) => "friend",
+        }
+    }
+}
+
 /// Why a frame was not built.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FrameError {
@@ -116,22 +149,33 @@ pub fn build_send_chat(
     text: &str,
     call_id: u32,
 ) -> Result<Vec<u8>, FrameError> {
+    build_send(Target::Public(channel), text, call_id)
+}
+
+/// Like [`build_send_chat`] for any [`Target`]: a friend frame is channel 5 with the
+/// friend's id in field 2 of the message.
+pub fn build_send(target: Target, text: &str, call_id: u32) -> Result<Vec<u8>, FrameError> {
     let units: usize = text.chars().map(char::len_utf16).sum();
     if units > MAX_TEXT_UTF16 {
         return Err(FrameError::TextTooLong { units });
     }
     let bytes = text.as_bytes();
 
-    // ChatMsgInfo { 1: msg_type 0, 3: msg_text }
-    let mut info = Vec::with_capacity(bytes.len() + 5);
-    info.extend_from_slice(&[0x08, 0x00, 0x1A]);
+    // ChatMsgInfo { 1: msg_type 0, 2: friend id (friend only), 3: msg_text }
+    let mut info = Vec::with_capacity(bytes.len() + 16);
+    info.extend_from_slice(&[0x08, 0x00]);
+    if let Target::Friend(uid) = target {
+        info.push(0x10);
+        push_varint(&mut info, uid.get());
+    }
+    info.push(0x1A);
     push_varint(&mut info, bytes.len() as u64);
     info.extend_from_slice(bytes);
 
     // SendChitChatMsgRequest { 2: channel_type, 4: ChatMsgInfo }
     let mut request = Vec::with_capacity(info.len() + 6);
     request.push(0x10);
-    push_varint(&mut request, u64::from(channel.value()));
+    push_varint(&mut request, u64::from(target.channel_value()));
     request.push(0x22);
     push_varint(&mut request, info.len() as u64);
     request.extend_from_slice(&info);
@@ -252,6 +296,47 @@ mod tests {
         assert_eq!(CHITCHAT_SERVICE, 1_321_197_368);
         assert_eq!(METHOD_SEND_CHITCHAT_MSG, 1);
         assert_eq!(MAX_TEXT_UTF16, 140);
+    }
+
+    // Hand-derived: channel 5, msg_type 0, friend id 300 (AC 02), text "hi".
+    const GF: &[u8] = &[
+        0x00, 0x00, 0x00, 0x29, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x4E, 0xBF, 0xDF, 0x38, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x09, 0x00, 0x00, 0x00, 0x01, 0x0A, 0x0D, 0x10, 0x05,
+        0x22, 0x09, 0x08, 0x00, 0x10, 0xAC, 0x02, 0x1A, 0x02, 0x68, 0x69,
+    ];
+
+    #[test]
+    fn friend_golden() {
+        let t = Target::Friend(core::num::NonZeroU64::new(300).unwrap());
+        assert_eq!(build_send(t, "hi", 9), Ok(GF.to_vec()));
+        assert_eq!(t.name(), "friend");
+        assert_eq!(t.channel_value(), 5);
+        assert_eq!(WIRE_CHANNEL_FRIEND, 5);
+    }
+
+    #[test]
+    fn public_targets_are_the_old_frames() {
+        for c in [
+            WireChannel::World,
+            WireChannel::Say,
+            WireChannel::Party,
+            WireChannel::Guild,
+        ] {
+            assert_eq!(
+                build_send(Target::Public(c), "hi", 3),
+                build_send_chat(c, "hi", 3)
+            );
+        }
+    }
+
+    #[test]
+    fn friend_text_limit() {
+        let t = Target::Friend(core::num::NonZeroU64::new(1).unwrap());
+        assert!(build_send(t, &repeat("a", 140), 1).is_ok());
+        assert_eq!(
+            build_send(t, &repeat("a", 141), 1),
+            Err(FrameError::TextTooLong { units: 141 })
+        );
     }
 
     #[test]
