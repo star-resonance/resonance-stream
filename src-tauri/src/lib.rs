@@ -241,6 +241,7 @@ pub fn run() {
             ensure_firewall_rule_command,
             restart_sniffer_command,
             send_chat,
+            send_friend_chat,
             game_clients,
         ]));
     // `--no-window-state`: neither restore nor save the windows' size and place.

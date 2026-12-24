@@ -12,11 +12,13 @@ use crate::{inject_system_message, AppState};
 use resonance_core::capture::ReturnEvent;
 #[cfg(windows)]
 use resonance_core::game_clients::client_views;
+#[cfg(windows)]
+use resonance_core::game_clients::pid_of_character;
 use resonance_core::game_clients::ClientFact;
 use resonance_core::ingame_fetch::{dll_to_load, FetchError, SUCCESS_LINE};
 #[cfg(windows)]
 use resonance_core::ingame_send::{pick_target, Resident};
-use resonance_core::ingame_send::{send_chat_flow, SendBackend, SendError};
+use resonance_core::ingame_send::{send_chat_flow, send_friend_chat_flow, SendBackend, SendError};
 #[cfg(windows)]
 use resonance_core::ingame_sessions::Sessions;
 #[cfg(windows)]
@@ -218,6 +220,49 @@ pub fn send_chat(
         &mut AppBackend { app },
         client,
         SendTarget::Public(channel),
+        &text,
+    )
+}
+
+/// The client key of the one game that plays `own_uid`, found now: `None` when it is the only
+/// game running (the key `send_chat` uses then), else its pid. No game, an unknown character or
+/// two games with the same one is [`SendError::NoCharacterGame`]; nothing falls back.
+fn game_of_character(own_uid: u64) -> Result<Option<u32>, SendError> {
+    #[cfg(windows)]
+    {
+        let pids = win::find_clients().map_err(|_| SendError::NoCharacterGame)?;
+        let rows = win::tcp::chat_connections();
+        let pid = pid_of_character(&pids, &rows, &CLIENTS.lock(), own_uid)
+            .ok_or(SendError::NoCharacterGame)?;
+        Ok(if pids.len() == 1 { None } else { Some(pid) })
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = own_uid;
+        Err(SendError::NoCharacterGame)
+    }
+}
+
+/// Sends `text` to the friend `friend_uid` from the character `own_uid`, in the game that plays
+/// it (found now, never "the only game running" when its character is unknown), or refuses.
+/// The same spacing, text rules and verdict as `send_chat`; no ID is logged.
+#[tauri::command(async)]
+pub fn send_friend_chat(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    own_uid: u64,
+    friend_uid: u64,
+    text: String,
+) -> Result<SendVerdict, String> {
+    let setting_on = state.config.read().ingame_send;
+    send_friend_chat_flow(
+        setting_on,
+        &SPACING,
+        &VERDICT,
+        &mut AppBackend { app },
+        game_of_character,
+        own_uid,
+        friend_uid,
         &text,
     )
 }
