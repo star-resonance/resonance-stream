@@ -46,6 +46,18 @@ pub fn module_line(label: &str, percent: u8) -> Option<String> {
     Some(format!("게임 내 전송 모듈을 내려받는 중... {percent}%"))
 }
 
+/// Whether the tab the user is on may send at all. A friend tab may not: a message typed there
+/// would go to the last channel (World, for example), a public one. The channel tabs, 전체, the
+/// custom tab and the system tab keep the composer as ever.
+pub fn tab_allows_sending(tab_label: &str) -> bool {
+    !Tab::parse(tab_label).is_some_and(Tab::is_friend)
+}
+
+/// Whether a send goes out now: the tab allows it, and `can_send_now` holds.
+pub fn send_allowed(tab_label: &str, draft: &str, sending: bool, left_secs: u32) -> bool {
+    tab_allows_sending(tab_label) && can_send_now(draft, sending, left_secs)
+}
+
 /// The channel a tab preselects; `None` for tabs without one (the picker stays).
 pub fn preselect(tab_label: &str) -> Option<SendChatChannel> {
     match Tab::parse(tab_label)? {
@@ -697,5 +709,40 @@ mod tests {
             assert_eq!(clears_draft(&v), clears, "{v:?}");
             assert_eq!(status_of(&v).map(|s| s.tone), tone, "{v:?}");
         }
+    }
+
+    #[test]
+    fn on_a_friend_tab_sending_is_refused_whatever_the_draft_and_the_saved_channel() {
+        for label in ["FRIEND:10:20", "FRIEND:11:99999"] {
+            assert!(!tab_allows_sending(label));
+            for draft in ["안녕하세요", "a", "  x  ", "", &"가".repeat(70)] {
+                assert!(!send_allowed(label, draft, false, 0), "{label} {draft:?}");
+            }
+            // The saved channel is no input to it: every channel's pick still refuses here.
+            for c in SendChatChannel::ALL {
+                assert_eq!(preselect(label), None, "{c:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_other_tabs_keep_the_composer() {
+        for label in [
+            "전체",
+            "커스텀",
+            "시스템",
+            "월드",
+            "길드",
+            "파티",
+            "로컬",
+            "초보자",
+            "unknown",
+        ] {
+            assert!(tab_allows_sending(label), "{label}");
+        }
+        assert!(send_allowed("월드", "안녕", false, 0));
+        assert!(!send_allowed("월드", "안녕", true, 0));
+        assert!(!send_allowed("월드", "안녕", false, 5));
+        assert!(!send_allowed("월드", "", false, 0));
     }
 }
