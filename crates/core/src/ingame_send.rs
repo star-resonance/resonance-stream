@@ -209,6 +209,10 @@ pub enum SendError {
     Dll(ErrorCode),
     /// The text rules or the spacing rule.
     Text(SendTextError),
+    /// No single game is known to play the sending character.
+    NoCharacterGame,
+    /// The friend to send to is not known (ID 0, or the sender's own).
+    NoFriend,
 }
 
 impl fmt::Display for SendError {
@@ -242,6 +246,8 @@ impl fmt::Display for SendError {
             }
             SendError::Dll(code) => code_text(*code),
             SendError::Text(e) => return write!(f, "{e}"),
+            SendError::NoCharacterGame => "이 캐릭터로 접속한 게임을 찾지 못했습니다.",
+            SendError::NoFriend => "받는 친구를 알 수 없어 보내지 않았습니다.",
         };
         f.write_str(text)
     }
@@ -545,6 +551,42 @@ pub fn send_chat_flow(
         log::debug!("chat not sent: channel {}: {e}", to.channel_name());
         e.to_string()
     })
+}
+
+/// The `send_friend_chat` command's logic: the setting, then the two IDs (neither 0, not
+/// equal), then the game that plays `own_uid` (`game` answers its client key, the same key
+/// `send_chat` uses: `None` with one game running), then the same flow as any send, to
+/// `SendTarget::Friend`. Nothing falls back to "the only game running"; neither ID is logged.
+#[allow(clippy::too_many_arguments)]
+pub fn send_friend_chat_flow(
+    setting_on: bool,
+    spacing: &ClientSpacing,
+    hub: &VerdictHub,
+    backend: &mut impl SendBackend,
+    game: impl FnOnce(u64) -> Result<Option<u32>, SendError>,
+    own_uid: u64,
+    friend_uid: u64,
+    text: &str,
+) -> Result<SendVerdict, String> {
+    let route = || -> Result<(Option<u32>, SendTarget), SendError> {
+        if !setting_on {
+            return Err(SendError::SettingOff);
+        }
+        if own_uid == 0 {
+            return Err(SendError::NoCharacterGame);
+        }
+        let friend = std::num::NonZeroU64::new(friend_uid)
+            .filter(|_| friend_uid != own_uid)
+            .ok_or(SendError::NoFriend)?;
+        Ok((game(own_uid)?, SendTarget::Friend(friend)))
+    };
+    match route() {
+        Ok((client, to)) => send_chat_flow(setting_on, spacing, hub, backend, client, to, text),
+        Err(e) => {
+            log::debug!("friend chat not sent: {e}");
+            Err(e.to_string())
+        }
+    }
 }
 
 #[cfg(test)]
@@ -1888,5 +1930,112 @@ mod tests {
             assert!(started.elapsed() < Duration::from_millis(200));
             assert_eq!(first.join().unwrap(), Ok(SendVerdict::NotConfirmed));
         });
+    }
+
+    // ---- send_friend_chat_flow ----
+
+    fn friend_go(
+        backend: &mut FakeBackend,
+        hub: &VerdictHub,
+        game: Result<Option<u32>, SendError>,
+        own: u64,
+        friend: u64,
+    ) -> Result<SendVerdict, String> {
+        send_friend_chat_flow(
+            true,
+            &ClientSpacing::default(),
+            hub,
+            backend,
+            |_| game,
+            own,
+            friend,
+            "hi",
+        )
+    }
+
+    #[test]
+    fn a_friend_send_goes_to_the_friend_of_the_right_game() {
+        let mut backend = FakeBackend::default();
+        let hub = VerdictHub::default();
+        assert_eq!(
+            friend_go(&mut backend, &hub, Ok(Some(42)), 10, 20),
+            Ok(SendVerdict::NotConfirmed)
+        );
+        assert_eq!(backend.targets, [Some(42)]);
+        let to = SendTarget::Friend(std::num::NonZeroU64::new(20).unwrap());
+        assert_eq!(backend.calls, [(to, "hi".to_string())]);
+        // with one game running the key is none, as for send_chat
+        friend_go(&mut backend, &hub, Ok(None), 10, 20).unwrap();
+        assert_eq!(backend.targets, [Some(42), None]);
+    }
+
+    #[test]
+    fn a_friend_send_is_refused_before_anything_is_sent() {
+        let hub = VerdictHub::default();
+        for (own, friend) in [(0, 20), (10, 0), (10, 10)] {
+            let mut backend = FakeBackend::default();
+            let got = friend_go(&mut backend, &hub, Ok(Some(1)), own, friend);
+            let want = if own == 0 {
+                SendError::NoCharacterGame
+            } else {
+                SendError::NoFriend
+            };
+            assert_eq!(got, Err(want.to_string()), "{own} {friend}");
+            assert!(backend.calls.is_empty());
+        }
+        let mut backend = FakeBackend::default();
+        assert_eq!(
+            friend_go(&mut backend, &hub, Err(SendError::NoCharacterGame), 10, 20),
+            Err("이 캐릭터로 접속한 게임을 찾지 못했습니다.".to_string())
+        );
+        assert!(backend.calls.is_empty());
+        // the setting off comes first
+        let got = send_friend_chat_flow(
+            false,
+            &ClientSpacing::default(),
+            &hub,
+            &mut backend,
+            |_| panic!("asked"),
+            10,
+            20,
+            "hi",
+        );
+        assert_eq!(got, Err(SendError::SettingOff.to_string()));
+        assert_eq!(
+            SendError::NoFriend.to_string(),
+            "받는 친구를 알 수 없어 보내지 않았습니다."
+        );
+    }
+
+    #[test]
+    fn a_friend_send_in_cooldown_does_not_stop_world_and_the_other_way_round() {
+        let hub = VerdictHub::default();
+        let world = SendTarget::Public(SendChatChannel::World);
+        let friend = SendTarget::Friend(std::num::NonZeroU64::new(20).unwrap());
+        hub.gate
+            .arm(None, friend, Duration::from_secs(5), Instant::now());
+        let mut backend = FakeBackend::default();
+        // any friend of the character is refused, nothing reaches the DLL
+        for f in [20, 21] {
+            match friend_go(&mut backend, &hub, Ok(None), 10, f) {
+                Ok(SendVerdict::Cooldown { .. }) => {}
+                other => panic!("{other:?}"),
+            }
+        }
+        assert!(backend.calls.is_empty());
+        let spacing = ClientSpacing::default();
+        assert_eq!(
+            send_chat_flow(true, &spacing, &hub, &mut backend, None, world, "hi"),
+            Ok(SendVerdict::NotConfirmed)
+        );
+        // the other way round
+        let hub = VerdictHub::default();
+        hub.gate
+            .arm(None, world, Duration::from_secs(5), Instant::now());
+        let mut backend = FakeBackend::default();
+        assert_eq!(
+            friend_go(&mut backend, &hub, Ok(None), 10, 20),
+            Ok(SendVerdict::NotConfirmed)
+        );
     }
 }
