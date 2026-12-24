@@ -6,6 +6,7 @@ use crate::chat_view::ChatStore;
 use crate::settings_nav::SettingsCategory;
 use crate::ui_types::{ChatMessage, SystemLogLevel, SystemMessage};
 use leptos::prelude::{signal, ArcRwSignal, ReadSignal, WriteSignal};
+use resonance_types::ConversationList;
 use std::collections::HashMap;
 
 /// Which of a chat row's two menus.
@@ -76,6 +77,14 @@ pub struct ChatSignals {
     pub set_unread_counts: WriteSignal<HashMap<String, usize>>,
     pub current_time: ReadSignal<u64>,
     pub set_current_time: WriteSignal<u64>,
+    /// The whisper conversations of every character seen: the (+) list, the friend tabs' names
+    /// and unread counts (filled by `get_conversations` at start and by the event).
+    pub conversations: ReadSignal<Vec<ConversationList>>,
+    pub set_conversations: WriteSignal<Vec<ConversationList>>,
+    /// The open friend tab may be marked seen: it was clicked or chosen by the shortcut, a message
+    /// arrived in it, or its list came back to the bottom. **Not** a tab restored at start.
+    pub friend_seen_armed: ReadSignal<bool>,
+    pub set_friend_seen_armed: WriteSignal<bool>,
 }
 
 impl ChatSignals {
@@ -92,6 +101,8 @@ impl ChatSignals {
         let (unread_counts, set_unread_counts) = signal::<HashMap<String, usize>>(HashMap::new());
         let (current_time, set_current_time) =
             signal::<u64>(chrono::Local::now().timestamp_millis() as u64);
+        let (conversations, set_conversations) = signal::<Vec<ConversationList>>(Vec::new());
+        let (friend_seen_armed, set_friend_seen_armed) = signal::<bool>(false);
         ChatSignals {
             chat,
             set_chat,
@@ -115,6 +126,10 @@ impl ChatSignals {
             set_unread_counts,
             current_time,
             set_current_time,
+            conversations,
+            set_conversations,
+            friend_seen_armed,
+            set_friend_seen_armed,
         }
     }
 }

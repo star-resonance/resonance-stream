@@ -1,4 +1,5 @@
 use crate::chat_view::{alert_hit, is_muted, Tab};
+use crate::friend_view;
 use crate::service_state::SeqGate;
 use crate::store::AppSignals;
 use crate::tauri_bridge::{call, listen};
@@ -10,8 +11,10 @@ use crate::view_signals::ChatSignals;
 use leptos::logging::log;
 use leptos::prelude::*;
 use resonance_types::emote::without_ids;
-use resonance_types::ipc::{event, ClearChatHistory, GetGuildRelayState, GetServiceStates};
-use resonance_types::GuildRelayStatePayload;
+use resonance_types::ipc::{
+    event, ClearChatHistory, GetConversations, GetGuildRelayState, GetServiceStates,
+};
+use resonance_types::{ConversationList, GuildRelayStatePayload};
 use wasm_bindgen::prelude::*;
 
 pub async fn clear_backend_history() {
@@ -37,6 +40,7 @@ pub async fn setup_event_listeners(signals: AppSignals) {
     let update_message_closure = create_update_message_handler(signals);
     let firewall_closure = create_firewall_missing_handler(signals);
     let guild_relay_closure = create_guild_relay_state_handler(signals);
+    let conversations_closure = create_conversations_handler(signals);
 
     crate::favorites_sync::listen_for_changes(signals.config).await;
 
@@ -49,6 +53,7 @@ pub async fn setup_event_listeners(signals: AppSignals) {
     listen(event::CHAT_MESSAGE_UPDATE, &update_message_closure).await;
     listen(event::FIREWALL_MISSING, &firewall_closure).await;
     listen(event::GUILD_RELAY_STATE, &guild_relay_closure).await;
+    listen(event::CONVERSATIONS_CHANGED, &conversations_closure).await;
 
     // 3. Prevent memory leaks / keep closures alive
     packet_closure.forget();
@@ -59,6 +64,7 @@ pub async fn setup_event_listeners(signals: AppSignals) {
     update_message_closure.forget();
     firewall_closure.forget();
     guild_relay_closure.forget();
+    conversations_closure.forget();
 
     // 4. States emitted before we listened (the translator starts with the
     // app; a reloaded page missed everything): ask once, now that no later
@@ -69,6 +75,13 @@ pub async fn setup_event_listeners(signals: AppSignals) {
     }
     if let Ok(relay) = call(&GetGuildRelayState {}).await {
         apply_guild_relay_state(signals, relay);
+    }
+    // The conversations the same way: an event that came first is newer than this answer.
+    if let Ok(lists) = call(&GetConversations {}).await {
+        signals
+            .chat
+            .set_conversations
+            .update(|held| friend_view::apply_start(held, lists));
     }
 }
 
@@ -138,17 +151,20 @@ fn create_packet_handler(signals: AppSignals) -> Closure<dyn FnMut(JsValue)> {
         let message_for_log = alert.then(|| without_ids(&packet.message).into_owned());
 
         let pid = packet.pid;
+        let tab = Tab::from_label(&signals.config.active_tab.get_untracked());
+        let is_visible = signals
+            .config
+            .custom_tab_filters
+            .with_untracked(|filters| tab.shows_message(&packet, filters));
         signals.config.custom_tab_filters.with_untracked(|filters| {
             signals.chat.set_chat.update(|store| {
                 store.add(pid, channel, ArcRwSignal::new(packet), filters, &limits);
             });
         });
-
-        let tab = Tab::from_label(&signals.config.active_tab.get_untracked());
-        let is_visible = signals
-            .config
-            .custom_tab_filters
-            .with_untracked(|filters| tab.shows_channel(channel, filters));
+        // A message that arrives in the open friend tab is seen once the list is at the bottom.
+        if is_visible && tab.is_friend() {
+            signals.chat.set_friend_seen_armed.set(true);
+        }
 
         // Only increment if the message belongs to the tab we are currently looking at
         if muted {
@@ -268,6 +284,17 @@ fn land_message_update(chat: &ChatSignals, updated: ChatMessage) {
         chat_rw.set(updated);
         chat.set_rows_changed.update(|n| *n += 1);
     }
+}
+
+fn create_conversations_handler(signals: AppSignals) -> Closure<dyn FnMut(JsValue)> {
+    Closure::wrap(Box::new(move |event_obj: JsValue| {
+        if let Some(list) = payload::<ConversationList>(event_obj) {
+            signals
+                .chat
+                .set_conversations
+                .update(|held| friend_view::apply_event(held, list));
+        }
+    }) as Box<dyn FnMut(JsValue)>)
 }
 
 fn create_firewall_missing_handler(signals: AppSignals) -> Closure<dyn FnMut(JsValue)> {

@@ -33,6 +33,11 @@ pub fn ChatContainer() -> impl IntoView {
     // whole log, and no message is cloned to be looked at.
     let filtered_chat = Memo::new(move |_| {
         let tab = Tab::from_label(&signals.config.active_tab.get());
+        if tab.is_friend() {
+            // A line's own ID can be filled in after it arrived (`adopt_own_uid`): the friend
+            // tab asks again when a row changed.
+            signals.chat.rows_changed.track();
+        }
         let search = signals.chat.search_term.get();
         let filters = signals.config.custom_tab_filters.get();
         let min_level = signals.config.min_sender_level.get();
@@ -168,7 +173,12 @@ pub fn ChatContainer() -> impl IntoView {
                     if signals.config.active_tab.get_untracked() == Tab::System.label() {
                         signals.chat.set_is_system_at_bottom.set(at_bottom);
                     } else {
+                        let was_at_bottom = signals.chat.is_at_bottom.get_untracked();
                         signals.chat.set_is_at_bottom.set(at_bottom);
+                        // Back at the bottom of a friend tab: what it shows is seen.
+                        if at_bottom && !was_at_bottom && Tab::from_label(&signals.config.active_tab.get_untracked()).is_friend() {
+                            signals.chat.set_friend_seen_armed.set(true);
+                        }
                         if at_bottom { signals.chat.set_unread_count.set(0); }
                     }
                 }
@@ -282,6 +292,9 @@ pub fn ChatContainer() -> impl IntoView {
                                 el.set_scroll_top(el.scroll_height());
                                 signals.chat.set_is_at_bottom.set(true);
                                 signals.chat.set_unread_count.set(0);
+                                if Tab::from_label(&signals.config.active_tab.get_untracked()).is_friend() {
+                                    signals.chat.set_friend_seen_armed.set(true);
+                                }
                             }
                         }>
                         <span class="badge badge-neutral badge-sm">{move || signals.chat.unread_count.get()}</span>

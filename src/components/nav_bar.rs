@@ -61,6 +61,8 @@ pub fn NavBar() -> impl IntoView {
     // Opens `tab` as `active_tab`, clearing what it had unread.
     let open_tab = move |tab: Tab| {
         signals.config.set_active_tab.set(tab.stored());
+        // A friend tab opened by a click or the shortcut is seen at once; one restored at start is not.
+        signals.chat.set_friend_seen_armed.set(tab.is_friend());
         signals.chat.set_unread_count.set(0);
         let filters = signals.config.custom_tab_filters.get_untracked();
         signals

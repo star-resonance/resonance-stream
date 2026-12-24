@@ -210,6 +210,46 @@ pub fn find<'a>(lists: &'a [ConversationList], own: u64, friend: u64) -> Option<
         .find(|c| c.friend_uid == friend)
 }
 
+/// A `conversations-changed` event: that character's whole list replaces the one held (or
+/// joins the others).
+pub fn apply_event(held: &mut Vec<ConversationList>, list: ConversationList) {
+    match held.iter_mut().find(|l| l.own_uid == list.own_uid) {
+        Some(slot) => *slot = list,
+        None => held.push(list),
+    }
+}
+
+/// The `get_conversations` answer at start: it fills in characters the events have not brought
+/// a list for, and never replaces one they have (an event is newer than the answer).
+pub fn apply_start(held: &mut Vec<ConversationList>, answer: Vec<ConversationList>) {
+    for list in answer {
+        if !held.iter().any(|l| l.own_uid == list.own_uid) {
+            held.push(list);
+        }
+    }
+}
+
+/// The seen number to send for the active tab, if any: `(own, friend, number)`. Only for a
+/// friend tab, only once something armed it (the tab was clicked or chosen by the shortcut, a
+/// message arrived in it, or the list came back to the bottom: **not** by a restored tab at
+/// start), only while the list is at the bottom, and only when the newest number is above the
+/// one already seen.
+pub fn should_mark(
+    tab: Tab,
+    lists: &[ConversationList],
+    armed: bool,
+    at_bottom: bool,
+) -> Option<(u64, u64, u64)> {
+    let Tab::Friend(own, friend) = tab else {
+        return None;
+    };
+    if !armed || !at_bottom {
+        return None;
+    }
+    let c = find(lists, own, friend)?;
+    (c.last_id > c.seen_id.unwrap_or(0)).then_some((own, friend, c.last_id))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -471,5 +511,52 @@ mod tests {
             Some("Other")
         );
         assert!(find(&lists, 10, 99).is_none());
+    }
+
+    #[test]
+    fn an_event_before_the_start_answer_wins_for_that_character_only() {
+        let mut held = Vec::new();
+        // The event for character 10 arrives first, with a newer message.
+        apply_event(
+            &mut held,
+            list(10, Some("Mina"), vec![conv(10, 20, Some("Amber"), 9, 90)]),
+        );
+        // The start answer, older, has both characters.
+        apply_start(
+            &mut held,
+            vec![
+                list(10, None, vec![conv(10, 20, Some("Amber"), 4, 40)]),
+                list(11, Some("Rio"), vec![conv(11, 21, Some("Bea"), 2, 20)]),
+            ],
+        );
+        assert_eq!(find(&held, 10, 20).map(|c| c.last_id), Some(9));
+        assert_eq!(find(&held, 11, 21).map(|c| c.last_id), Some(2));
+        // A later event replaces that character's whole list.
+        apply_event(&mut held, list(10, None, vec![]));
+        assert!(find(&held, 10, 20).is_none());
+        assert_eq!(held.len(), 2);
+    }
+
+    #[test]
+    fn the_seen_number_is_sent_only_when_armed_at_the_bottom_and_behind() {
+        let mut c = conv(10, 20, Some("Amber"), 9, 90);
+        c.read_id = Some(4);
+        let lists = [list(10, None, vec![c.clone()])];
+        let tab = Tab::Friend(10, 20);
+        assert_eq!(should_mark(tab, &lists, true, true), Some((10, 20, 9)));
+        // A tab restored at start is not armed: messages that came while SRchat was off stay counted.
+        assert_eq!(should_mark(tab, &lists, false, true), None);
+        // Scrolled up: not seen yet.
+        assert_eq!(should_mark(tab, &lists, true, false), None);
+        // Already seen up to the newest.
+        c.seen_id = Some(9);
+        assert_eq!(
+            should_mark(tab, &[list(10, None, vec![c])], true, true),
+            None
+        );
+        // Not a friend tab, or a conversation the lists do not hold.
+        assert_eq!(should_mark(Tab::All, &lists, true, true), None);
+        assert_eq!(should_mark(Tab::Friend(10, 99), &lists, true, true), None);
+        assert_eq!(should_mark(Tab::Friend(11, 20), &lists, true, true), None);
     }
 }

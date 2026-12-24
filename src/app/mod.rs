@@ -9,6 +9,7 @@ use crate::components::{
     ModelUpdateModal, NavBar, SetupWizard, Troubleshooter,
 };
 use crate::config_signals::ConfigSignals;
+use crate::hooks::use_friend_seen::sync_friend_seen;
 use crate::hooks::use_tray::{setup_tray_listeners, sync_tray_menu};
 use crate::store::AppSignals;
 use crate::ui_types::Theme;
@@ -84,6 +85,7 @@ pub fn App() -> impl IntoView {
 
     // This automatically runs on startup, AND anytime either variable is changed from anywhere!
     sync_tray_menu(signals);
+    sync_friend_seen(signals);
 
     // --- TICKER FOR RELATIVE TIME ---
     // Updates the global current_time signal every 10 seconds
