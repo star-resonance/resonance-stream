@@ -4,8 +4,8 @@
 //!
 //! Chat text is never put in a detail or a log line.
 
-use resonance_frame::{build_send_chat, FrameError, WireChannel, MAX_TEXT_UTF16};
-use resonance_types::ingame_pipe::{ErrorCode, Reply, DLL_HOLD_MS};
+use resonance_frame::{build_send, FrameError, Target, WireChannel, MAX_TEXT_UTF16};
+use resonance_types::ingame_pipe::{ErrorCode, Reply, SendTarget, DLL_HOLD_MS};
 
 /// Why the DLL's own check refused the text. The app trims and counts first; this is the
 /// second check, and it never edits the text.
@@ -148,9 +148,17 @@ pub trait SendQueue {
     fn submit(&mut self, frame: &[u8]) -> SendOutcome;
 }
 
+/// The frame's target for the pipe's; `None` when a public channel has no wire value.
+fn frame_target(target: SendTarget) -> Option<Target> {
+    match target {
+        SendTarget::Public(c) => WireChannel::from_name(c.as_str()).map(Target::Public),
+        SendTarget::Friend(uid) => Some(Target::Friend(uid)),
+    }
+}
+
 /// What the session calls for a `send` request.
 pub trait Sender {
-    fn send(&mut self, id: u32, channel: &str, text: &str) -> Reply;
+    fn send(&mut self, id: u32, target: SendTarget, text: &str) -> Reply;
 }
 
 pub struct SendService<Q> {
@@ -169,13 +177,13 @@ impl<Q: SendQueue> SendService<Q> {
 }
 
 impl<Q: SendQueue> Sender for SendService<Q> {
-    fn send(&mut self, id: u32, channel: &str, text: &str) -> Reply {
+    fn send(&mut self, id: u32, target: SendTarget, text: &str) -> Reply {
         let error = |code, detail: &str| Reply::Error {
             id,
             code,
             detail: detail.into(),
         };
-        let Some(channel) = WireChannel::from_name(channel) else {
+        let Some(target) = frame_target(target) else {
             return error(ErrorCode::BadChannel, "unknown channel");
         };
         let text = match recheck_text(text) {
@@ -183,7 +191,7 @@ impl<Q: SendQueue> Sender for SendService<Q> {
             Err(e) => return error(e.code(), &e.detail()),
         };
         let call_id = self.ids.peek();
-        let frame = match build_send_chat(channel, text, call_id) {
+        let frame = match build_send(target, text, call_id) {
             Ok(f) => f,
             Err(FrameError::TextTooLong { units }) => {
                 return error(ErrorCode::TooLong, &format!("units:{units}"))
@@ -368,6 +376,10 @@ mod tests {
         0xE3, 0x81, 0xA1, 0xE3, 0x81, 0xAF,
     ];
 
+    fn say() -> SendTarget {
+        SendTarget::Public(SendChatChannel::Say)
+    }
+
     fn service() -> SendService<FakeQueue> {
         SendService::new(FakeQueue::default(), CallIds::from_seed(1))
     }
@@ -376,7 +388,7 @@ mod tests {
     fn service_sends_the_golden_frame() {
         let mut s = service();
         assert_eq!(
-            s.send(2, "say", "こんにちは"),
+            s.send(2, say(), "こんにちは"),
             Reply::Send {
                 id: 2,
                 call_id: 0x8000_0001
@@ -384,7 +396,7 @@ mod tests {
         );
         assert_eq!(s.queue().frames, vec![G2.to_vec()]);
         assert_eq!(
-            s.send(3, "say", "こんにちは"),
+            s.send(3, say(), "こんにちは"),
             Reply::Send {
                 id: 3,
                 call_id: 0x8000_0002
@@ -395,32 +407,60 @@ mod tests {
     #[test]
     fn service_sends_the_trimmed_text() {
         let mut s = service();
-        s.send(2, "say", "  こんにちは \n");
+        s.send(2, say(), "  こんにちは \n");
         assert_eq!(s.queue().frames, vec![G2.to_vec()]);
     }
 
     #[test]
     fn rejections_touch_neither_queue_nor_ids() {
         let mut s = service();
-        for (channel, text, code) in [
-            ("whisper", "hi", ErrorCode::BadChannel),
-            ("say", "", ErrorCode::Empty),
-            ("say", "a\tb", ErrorCode::BadRequest),
-            ("say", "a\nb", ErrorCode::TooLong),
+        for (text, code) in [
+            ("", ErrorCode::Empty),
+            ("a\tb", ErrorCode::BadRequest),
+            ("a\nb", ErrorCode::TooLong),
         ] {
-            match s.send(2, channel, text) {
+            match s.send(2, say(), text) {
                 Reply::Error { id: 2, code: c, .. } => assert_eq!(c, code),
                 other => panic!("{other:?}"),
             }
         }
         assert!(s.queue().frames.is_empty());
         assert_eq!(
-            s.send(2, "world", "hi"),
+            s.send(2, SendTarget::Public(SendChatChannel::World), "hi"),
             Reply::Send {
                 id: 2,
                 call_id: 0x8000_0001
             }
         );
+    }
+
+    fn friend_target(uid: u64) -> SendTarget {
+        SendTarget::Friend(std::num::NonZeroU64::new(uid).unwrap())
+    }
+
+    #[test]
+    fn a_friend_send_is_a_friend_frame() {
+        let mut s = service();
+        assert_eq!(
+            s.send(2, friend_target(300), "hi"),
+            Reply::Send {
+                id: 2,
+                call_id: 0x8000_0001
+            }
+        );
+        let want = build_send(
+            Target::Friend(std::num::NonZeroU64::new(300).unwrap()),
+            "hi",
+            0x8000_0001,
+        )
+        .unwrap();
+        assert_eq!(s.queue().frames, vec![want]);
+        // text rules apply to a friend too
+        match s.send(3, friend_target(300), "a\nb") {
+            Reply::Error { code, .. } => assert_eq!(code, ErrorCode::TooLong),
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(s.queue().frames.len(), 1);
     }
 
     #[test]
@@ -439,7 +479,7 @@ mod tests {
             },
             CallIds::from_seed(1),
         );
-        match s.send(2, "world", "hi") {
+        match s.send(2, SendTarget::Public(SendChatChannel::World), "hi") {
             Reply::Error { code, .. } => assert_eq!(code, ErrorCode::Busy),
             other => panic!("{other:?}"),
         }

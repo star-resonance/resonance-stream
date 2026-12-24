@@ -2,6 +2,8 @@
 //! `cd_end_time` the server gave has passed. Pure, `now` is passed in (as `ClientSpacing`).
 
 use crate::send_verdict::{ClientKey, Verdict, MAX_COOLDOWN};
+use resonance_types::ingame_pipe::{SendLane, SendTarget};
+#[cfg(test)]
 use resonance_types::SendChatChannel;
 use std::collections::HashMap;
 use std::sync::{Mutex, PoisonError};
@@ -9,23 +11,17 @@ use std::time::{Duration, Instant};
 
 #[derive(Debug, Default)]
 pub struct CooldownGate {
-    ends: Mutex<HashMap<(ClientKey, SendChatChannel), Instant>>,
+    ends: Mutex<HashMap<(ClientKey, SendLane), Instant>>,
 }
 
 impl CooldownGate {
-    /// Blocks `(client, channel)` for `remaining` from `now`, replacing an earlier end (longer or
+    /// Blocks `(client, lane of the target)` for `remaining` from `now`, replacing an earlier end (longer or
     /// shorter: the server's latest word wins). Keys already ended at `now` are dropped.
-    pub fn arm(
-        &self,
-        client: ClientKey,
-        channel: SendChatChannel,
-        remaining: Duration,
-        now: Instant,
-    ) {
+    pub fn arm(&self, client: ClientKey, channel: SendTarget, remaining: Duration, now: Instant) {
         let mut ends = self.ends.lock().unwrap_or_else(PoisonError::into_inner);
         ends.retain(|_, end| now < *end);
         let remaining = remaining.min(MAX_COOLDOWN);
-        ends.insert((client, channel), now + remaining);
+        ends.insert((client, channel.lane()), now + remaining);
     }
 
     /// Ok when a send may go out; otherwise the cooldown left (whole seconds, rounded up, at
@@ -33,11 +29,11 @@ impl CooldownGate {
     pub fn check(
         &self,
         client: ClientKey,
-        channel: SendChatChannel,
+        channel: SendTarget,
         now: Instant,
     ) -> Result<(), Verdict> {
         let ends = self.ends.lock().unwrap_or_else(PoisonError::into_inner);
-        match ends.get(&(client, channel)) {
+        match ends.get(&(client, channel.lane())) {
             Some(end) if now < *end => Err(Verdict::Cooldown {
                 remaining: Duration::from_secs(
                     (*end - now).as_millis().div_ceil(1000).max(1) as u64
@@ -74,7 +70,7 @@ mod tests {
     use crate::protocol::rpc_return::RpcReturn;
     use crate::send_verdict::VerdictMatcher;
 
-    const W: SendChatChannel = SendChatChannel::World;
+    const W: SendTarget = SendTarget::Public(SendChatChannel::World);
     const A: ClientKey = Some(7);
 
     fn ms(n: u64) -> Duration {
@@ -105,6 +101,28 @@ mod tests {
         assert_eq!(gate.check(A, W, t0), Err(cooldown(5)));
     }
 
+    fn friend(uid: u64) -> SendTarget {
+        SendTarget::Friend(std::num::NonZeroU64::new(uid).unwrap())
+    }
+
+    #[test]
+    fn friends_share_one_cooldown_apart_from_the_public_channels() {
+        let gate = CooldownGate::default();
+        let t0 = Instant::now();
+        let at = t0 + secs(1);
+        // armed by a friend: every friend of the client waits, World does not
+        gate.arm(A, friend(10), secs(5), t0);
+        assert_eq!(gate.check(A, friend(10), at), Err(cooldown(4)));
+        assert_eq!(gate.check(A, friend(11), at), Err(cooldown(4)));
+        assert_eq!(gate.check(A, W, at), Ok(()));
+        assert_eq!(gate.check(Some(42), friend(10), at), Ok(()));
+        // and the other way round
+        let gate = CooldownGate::default();
+        gate.arm(A, W, secs(5), t0);
+        assert_eq!(gate.check(A, friend(10), at), Ok(()));
+        assert_eq!(gate.len(), 1);
+    }
+
     #[test]
     fn only_its_client_and_channel_are_blocked() {
         let gate = CooldownGate::default();
@@ -112,8 +130,14 @@ mod tests {
         gate.arm(A, W, secs(5), t0);
         let at = t0 + secs(1);
         assert_eq!(gate.check(Some(42), W, at), Ok(()));
-        assert_eq!(gate.check(A, SendChatChannel::Party, at), Ok(()));
-        assert_eq!(gate.check(A, SendChatChannel::Say, at), Ok(()));
+        assert_eq!(
+            gate.check(A, SendTarget::Public(SendChatChannel::Party), at),
+            Ok(())
+        );
+        assert_eq!(
+            gate.check(A, SendTarget::Public(SendChatChannel::Say), at),
+            Ok(())
+        );
         assert_eq!(gate.check(None, W, at), Ok(()));
     }
 
@@ -199,7 +223,7 @@ mod tests {
         assert_eq!(gate.check(A, W, t0 + ms(5100)), Ok(()));
 
         let party = 0x8000_0022;
-        matcher.register(A, party, SendChatChannel::Party, t0);
+        matcher.register(A, party, SendTarget::Public(SendChatChannel::Party), t0);
         let accepted = RpcReturn {
             call_id: party,
             err_code: 0,

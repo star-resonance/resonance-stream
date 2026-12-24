@@ -494,7 +494,7 @@ yet. Options appear only where the choice is real.
 
   | request | reply when it works |
   |---|---|
-  | `{"op":"hello","id":1,"version":1}` | `{"id":1,"ok":true,"version":1,"dll":"0.7.0"}` |
+  | `{"op":"hello","id":1,"version":2}` | `{"id":1,"ok":true,"version":2,"dll":"0.7.0"}` |
   | `{"op":"send","id":2,"channel":"world","text":"…"}` | `{"id":2,"ok":true,"call_id":17}` |
   | `{"op":"ping","id":3}` | `{"id":3,"ok":true}` |
   | `{"op":"bye","id":4}` | `{"id":4,"ok":true}`, then the DLL removes its hooks and unloads (section 6) |
@@ -547,6 +547,28 @@ yet. Options appear only where the choice is real.
   `crates/core`). **B: length-prefixed binary**, no dependency, but every reader and log needs a decoder.
   `Recommended: A`. It can be read in a log, matches the bridge's style, and its cost is one crate the
   workspace already builds.
+
+### Friend messages and version 2 (FRD-4a)
+
+A capture of the game's own whisper (2026-12-23) shows client to server: service 1321197368,
+stub 0, method 1, body `{ 1: { 2: 5, 4: { 1: 0, 2: friend id, 3: text } } }`: channel 5, the
+friend's id in field 2 of the message. The game writes field 4 before field 2; readers do not
+depend on the order, and `crates/frame` writes them in numeric order. The capture also settles
+that the service number's high half is zero and that the game writes message type 0.
+
+- **Pipe version 2.** `send` gains an optional `target` (the friend's id) and a channel `friend`.
+  `hello` with another version is answered `version`; the app then unloads the old module and
+  loads its own (`connect`). An old DLL that gets the new request answers `bad_channel`.
+- **One function** (`SendTarget::from_wire` in `crates/types/src/ingame_pipe.rs`) turns channel and
+  target into a public channel or a friend with an id that is not 0. `friend` without a target (or
+  with 0) is refused; a target on any other channel is refused. The app and the DLL both use it.
+- **Which game.** `send_friend_chat { own_uid, friend_uid, text }` finds the game that plays
+  `own_uid` at the moment of the send (`pid_of_character`). No game, an unknown character, or two
+  games that both say it: refused. There is no fallback to "the only game running". With one game
+  running the client key is none, as for `send_chat`, so both share spacing and the route of the
+  answers. The cooldown is one for all friends of a character, apart from the other channels.
+- Neither id nor text is logged: the log holds "friend" and the length.
+- **NOT VERIFIED:** a real send to a friend (Kade, on Windows, with FRD-4b).
 
 ## 6. Loading and unloading
 

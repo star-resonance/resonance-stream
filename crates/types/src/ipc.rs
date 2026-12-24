@@ -94,6 +94,7 @@ commands! {
     // Chat sending (through the in-game module). The error is one Korean sentence.
     SendChat = "send_chat" { channel: SendChatChannel, text: String, client: Option<u32> } -> SendVerdict;
     GameClients = "game_clients" {} -> Vec<GameClient>;
+    SendFriendChat = "send_friend_chat" { own_uid: u64, friend_uid: u64, text: String } -> SendVerdict;
 
     // Translator.
     LaunchTranslator = "launch_translator" {} -> ();
@@ -383,6 +384,22 @@ mod tests {
     }
 
     #[test]
+    fn send_friend_chat_takes_two_ids_and_a_text() {
+        fn answers_a_verdict<C: Command<Reply = SendVerdict>>() {}
+        answers_a_verdict::<SendFriendChat>();
+        assert_eq!(SendFriendChat::NAME, "send_friend_chat");
+        assert!(COMMAND_NAMES.contains(&"send_friend_chat"));
+        assert_eq!(
+            wire(&SendFriendChat {
+                own_uid: 10,
+                friend_uid: 20,
+                text: "hi".into(),
+            }),
+            json!({ "ownUid": 10, "friendUid": 20, "text": "hi" })
+        );
+    }
+
+    #[test]
     fn send_verdict_wire_shapes() {
         let cases = [
             (SendVerdict::Sent, json!({ "state": "sent" })),
@@ -432,7 +449,7 @@ mod tests {
     fn the_backend_registers_exactly_the_commands_listed_here() {
         let listed: BTreeSet<String> = COMMAND_NAMES.iter().map(|n| n.to_string()).collect();
         let registered = registered_commands();
-        assert_eq!(registered.len(), 50, "{registered:?}");
+        assert_eq!(registered.len(), 51, "{registered:?}");
         assert_eq!(listed, registered);
     }
 

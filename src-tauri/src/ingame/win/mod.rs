@@ -10,8 +10,8 @@ pub mod tcp;
 use resonance_core::ingame_send::{
     connect, exchange, list_games, map_send_reply, Listener, Resident, SendError, UNLOAD_WAIT,
 };
+use resonance_types::ingame_pipe::SendTarget;
 use resonance_types::ingame_pipe::{Request, APP_WAIT_MS};
-use resonance_types::SendChatChannel;
 use std::time::Duration;
 use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE};
 
@@ -86,14 +86,11 @@ impl Session {
     }
 
     /// Sends one chat line; `Some` is the call id the server's Return will carry. The flag says the session is no longer usable.
-    pub fn send(
-        &mut self,
-        channel: SendChatChannel,
-        text: &str,
-    ) -> (Result<Option<u32>, SendError>, bool) {
+    pub fn send(&mut self, to: SendTarget, text: &str) -> (Result<Option<u32>, SendError>, bool) {
         let request = Request::Send {
             id: self.id(),
-            channel: channel.as_str().to_string(),
+            channel: to.channel_name().to_string(),
+            target: to.target_id(),
             text: text.to_string(),
         };
         let wait = Duration::from_millis(u64::from(APP_WAIT_MS));

@@ -1532,13 +1532,14 @@ mod tests {
         pipeline.feed_network_packet(&packet, |_| false, || 1, || {})
     }
 
-    fn named(port: u16, nick: Option<&str>) -> crate::game_clients::ClientFact {
+    fn named(port: u16, nick: Option<&str>, uid: u64) -> crate::game_clients::ClientFact {
         crate::game_clients::ClientFact {
             local: crate::game_clients::Endpoint {
                 addr: [10, 0, 0, 5],
                 port,
             },
             nickname: nick.map(str::to_string),
+            uid: Some(uid),
         }
     }
 
@@ -1563,7 +1564,7 @@ mod tests {
         );
         assert_eq!(
             pipeline.take_clients(),
-            Some(vec![named(51001, Some("Bob"))])
+            Some(vec![named(51001, Some("Bob"), 9)])
         );
     }
 
@@ -1589,7 +1590,10 @@ mod tests {
         );
         assert_eq!(
             pipeline.take_clients(),
-            Some(vec![named(51000, Some("Aria")), named(51001, Some("Bob"))])
+            Some(vec![
+                named(51000, Some("Aria"), 7),
+                named(51001, Some("Bob"), 9)
+            ])
         );
         // The same state frames again, alternating (the own-player slot flaps): nothing changes.
         feed_to(&mut pipeline, &mut seqs, 51000, &own_record_frame(7, None));

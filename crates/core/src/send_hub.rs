@@ -6,7 +6,9 @@ use crate::capture::ReturnEvent;
 use crate::game_clients::Endpoint;
 use crate::send_cooldown::CooldownGate;
 use crate::send_verdict::{ClientKey, Resolved, Verdict, VerdictMatcher, VERDICT_WAIT};
+use resonance_types::ingame_pipe::SendTarget;
 use resonance_types::ipc::SendVerdict;
+#[cfg(test)]
 use resonance_types::SendChatChannel;
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
@@ -115,12 +117,7 @@ impl VerdictHub {
     }
 
     /// The cooldown gate's answer for a send about to go out.
-    pub fn check(
-        &self,
-        key: ClientKey,
-        channel: SendChatChannel,
-        now: Instant,
-    ) -> Result<(), Verdict> {
+    pub fn check(&self, key: ClientKey, channel: SendTarget, now: Instant) -> Result<(), Verdict> {
         self.gate.check(key, channel, now)
     }
 
@@ -142,13 +139,7 @@ impl VerdictHub {
     }
 
     /// Registers a send the DLL answered with `call_id`.
-    pub fn register(
-        &self,
-        key: ClientKey,
-        call_id: u32,
-        channel: SendChatChannel,
-        sent_at: Instant,
-    ) {
+    pub fn register(&self, key: ClientKey, call_id: u32, channel: SendTarget, sent_at: Instant) {
         let mut st = lock(&self.state);
         let resolved = st.matcher.register(key, call_id, channel, sent_at);
         if resolved.is_empty() {
@@ -212,7 +203,7 @@ mod tests {
     use std::time::Duration;
 
     const T: u64 = 1_790_000_005;
-    const W: SendChatChannel = SendChatChannel::World;
+    const W: SendTarget = SendTarget::Public(SendChatChannel::World);
     const A: ClientKey = Some(7);
     const C: u32 = 0x8000_0011;
     const E1: Endpoint = Endpoint {
@@ -384,7 +375,7 @@ mod tests {
 
         let hub = VerdictHub::default();
         hub.learn_route(A, &[E1]);
-        hub.register(A, C, SendChatChannel::Party, t0);
+        hub.register(A, C, SendTarget::Public(SendChatChannel::Party), t0);
         hub.on_return(&ev(E1, ret(C, 0, 0, None), None, t0 + ms(100)));
         assert_eq!(hub.wait(A, C, || t0 + ms(100), t0), Verdict::Sent);
         assert_eq!(hub.gate.len(), 0);

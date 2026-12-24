@@ -109,11 +109,23 @@ impl Session {
                 log.info("bye");
                 reply(Reply::Ack { id }, Next::Unload)
             }
-            Request::Send { channel, text, .. } => {
-                // Channel and length only: chat text is never logged.
-                let shown = request.send_channel().map_or("?", |c| c.as_str());
-                let note = format!("send channel={shown} text_len={}", text.len());
-                let answer = sender.send(id, channel, text);
+            Request::Send { text, .. } => {
+                // The DLL's own check: `friend` needs a target that is not 0, any other
+                // channel takes none. Refused here, nothing reaches the queue.
+                let target = match request.send_target() {
+                    Ok(t) => t,
+                    Err(code) => {
+                        log.info(&format!("send refused: {}", code.as_str()));
+                        return error(id, code, "bad channel or target", Next::Continue);
+                    }
+                };
+                // Channel and length only: neither id nor chat text is ever logged.
+                let note = format!(
+                    "send channel={} text_len={}",
+                    target.channel_name(),
+                    text.len()
+                );
+                let answer = sender.send(id, target, text);
                 match &answer {
                     Reply::Error { code, detail, .. } => {
                         log.info(&format!("{note}: {}: {detail}", code.as_str()));
@@ -150,7 +162,7 @@ mod tests {
     use crate::error::{ProbeFailure, StepError};
     use crate::log::{Level, LogSink};
     use crate::send::Sender;
-    use resonance_types::ingame_pipe::{decode_reply, ErrorCode, Reply};
+    use resonance_types::ingame_pipe::{decode_reply, ErrorCode, Reply, SendTarget};
 
     struct FakeProbe {
         calls: usize,
@@ -170,13 +182,13 @@ mod tests {
 
     #[derive(Default)]
     struct FakeSender {
-        calls: Vec<(u32, String, String)>,
+        calls: Vec<(u32, SendTarget, String)>,
         panics: bool,
     }
 
     impl Sender for FakeSender {
-        fn send(&mut self, id: u32, channel: &str, text: &str) -> Reply {
-            self.calls.push((id, channel.into(), text.into()));
+        fn send(&mut self, id: u32, target: SendTarget, text: &str) -> Reply {
+            self.calls.push((id, target, text.into()));
             if self.panics {
                 panic!("sender panic");
             }
@@ -226,10 +238,16 @@ mod tests {
                 .handle_line(line, &mut self.probe, &mut self.sender, &mut self.log)
         }
         fn hello(&mut self) -> Outcome {
-            self.line(br#"{"op":"hello","id":1,"version":1}"#)
+            self.line(br#"{"op":"hello","id":1,"version":2}"#)
         }
         fn send(&mut self, channel: &str, text: &str) -> Outcome {
             let line = format!(r#"{{"op":"send","id":2,"channel":"{channel}","text":"{text}"}}"#);
+            self.line(line.as_bytes())
+        }
+        fn send_to(&mut self, channel: &str, target: &str, text: &str) -> Outcome {
+            let line = format!(
+                r#"{{"op":"send","id":2,"channel":"{channel}","target":{target},"text":"{text}"}}"#
+            );
             self.line(line.as_bytes())
         }
     }
@@ -255,7 +273,7 @@ mod tests {
                 reply(&o),
                 Reply::Hello {
                     id: 1,
-                    version: 1,
+                    version: 2,
                     dll: VERSION.into()
                 }
             );
@@ -285,11 +303,14 @@ mod tests {
     #[test]
     fn version_mismatch() {
         let mut r = Rig::new();
-        let o = r.line(br#"{"op":"hello","id":1,"version":2}"#);
+        let o = r.line(br#"{"op":"hello","id":1,"version":1}"#);
         assert_eq!(
             reply(&o),
-            err(1, ErrorCode::Version, "dll speaks 1, app sent 2")
+            err(1, ErrorCode::Version, "dll speaks 2, app sent 1")
         );
+        let mut r = Rig::new();
+        let o = r.line(br#"{"op":"hello","id":1,"version":3}"#);
+        assert_eq!(code_of(&o), (1, ErrorCode::Version));
         assert_eq!(o.next, Next::Continue);
     }
 
@@ -306,9 +327,60 @@ mod tests {
             }
         );
         assert_eq!(o.next, Next::Continue);
-        assert_eq!(r.sender.calls, vec![(2, "world".into(), "hi".into())]);
+        assert_eq!(
+            r.sender.calls,
+            vec![(
+                2,
+                SendTarget::Public(resonance_types::SendChatChannel::World),
+                "hi".into()
+            )]
+        );
         // The probe ran at hello only.
         assert_eq!(r.probe.calls, 1);
+    }
+
+    #[test]
+    fn friend_without_a_valid_target_never_reaches_the_sender() {
+        let mut r = Rig::new();
+        r.hello();
+        let o = r.send("friend", "hi");
+        assert_eq!(code_of(&o), (2, ErrorCode::BadChannel));
+        for target in ["0", "null"] {
+            let o = r.send_to("friend", target, "hi");
+            assert_eq!(code_of(&o), (2, ErrorCode::BadChannel), "{target}");
+        }
+        for channel in ["world", "say", "party", "guild", "whisper"] {
+            let o = r.send_to(channel, "5", "hi");
+            assert_eq!(code_of(&o), (2, ErrorCode::BadChannel), "{channel}");
+        }
+        let o = r.send("whisper", "hi");
+        assert_eq!(code_of(&o), (2, ErrorCode::BadChannel));
+        assert!(r.sender.calls.is_empty());
+    }
+
+    #[test]
+    fn a_friend_send_reaches_the_sender_and_no_id_is_logged() {
+        let mut r = Rig::new();
+        r.hello();
+        let o = r.send_to("friend", "424242", "secret text");
+        assert_eq!(
+            reply(&o),
+            Reply::Send {
+                id: 2,
+                call_id: 0x8000_0007
+            }
+        );
+        assert_eq!(r.sender.calls.len(), 1);
+        assert!(r
+            .log
+            .0
+            .iter()
+            .all(|m| !m.contains("424242") && !m.contains("secret")));
+        assert!(r
+            .log
+            .0
+            .iter()
+            .any(|m| m.contains("friend") && m.contains("11")));
     }
 
     #[test]

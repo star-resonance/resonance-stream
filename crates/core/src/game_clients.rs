@@ -29,6 +29,8 @@ pub struct Endpoint {
 pub struct ClientFact {
     pub local: Endpoint,
     pub nickname: Option<String>,
+    /// The character's ID, once the connection's own record has been seen.
+    pub uid: Option<u64>,
 }
 
 struct Conn {
@@ -167,6 +169,7 @@ impl Roster {
             .map(|(local, c)| ClientFact {
                 local: *local,
                 nickname: c.nickname.clone(),
+                uid: c.own_uid,
             })
             .collect();
         if snapshot == self.last {
@@ -211,6 +214,35 @@ pub fn number_duplicates(names: &[String]) -> Vec<String> {
             }
         })
         .collect()
+}
+
+/// The game process that plays character `own_uid`: the one pid owning a connection whose fact
+/// carries that ID. `None` when no game plays it, its character is not known yet, or more than
+/// one game does; there is no fallback to "the only game running".
+pub fn pid_of_character(
+    pids: &[u32],
+    rows: &[(u32, Endpoint)],
+    facts: &[ClientFact],
+    own_uid: u64,
+) -> Option<u32> {
+    let mut found: Option<u32> = None;
+    for pid in pids {
+        let plays = rows
+            .iter()
+            .filter(|(owner, _)| owner == pid)
+            .any(|(_, end)| {
+                facts
+                    .iter()
+                    .any(|f| f.local == *end && f.uid == Some(own_uid))
+            });
+        if plays {
+            match found {
+                Some(other) if other != *pid => return None,
+                _ => found = Some(*pid),
+            }
+        }
+    }
+    found
 }
 
 /// The clients `pids` with their display names: a pid's nickname is the first one a fact gives
@@ -267,6 +299,7 @@ mod tests {
     use crate::ingame_send::{pick_target, send_chat_flow, SendBackend, SendError};
     use crate::protocol::own_player::OwnPlayer;
     use crate::send_text::ClientSpacing;
+    use resonance_types::ingame_pipe::SendTarget;
     use resonance_types::ipc::GameClient;
     use resonance_types::SendChatChannel;
     use std::time::{Duration, Instant};
@@ -284,7 +317,54 @@ mod tests {
         ClientFact {
             local,
             nickname: nick.map(str::to_string),
+            uid: None,
         }
+    }
+
+    fn with_uid(mut f: ClientFact, uid: u64) -> ClientFact {
+        f.uid = Some(uid);
+        f
+    }
+
+    fn fact_of(local: Endpoint, uid: Option<u64>) -> ClientFact {
+        ClientFact {
+            uid,
+            ..fact(local, None)
+        }
+    }
+
+    #[test]
+    fn a_fact_carries_the_character_id() {
+        let t0 = Instant::now();
+        let mut roster = Roster::new();
+        roster.see_connection(A, t0);
+        assert_eq!(roster.take_changed(t0), Some(vec![fact_of(A, None)]));
+        roster.own_uid(A, 10, t0);
+        assert_eq!(roster.take_changed(t0), Some(vec![fact_of(A, Some(10))]));
+    }
+
+    #[test]
+    fn the_game_that_plays_a_character() {
+        // two games, characters 10 and 11 (invented)
+        let rows = [(100, A), (200, B)];
+        let facts = [fact_of(A, Some(10)), fact_of(B, Some(11))];
+        let pids = [100, 200];
+        assert_eq!(pid_of_character(&pids, &rows, &facts, 11), Some(200));
+        assert_eq!(pid_of_character(&pids, &rows, &facts, 10), Some(100));
+        assert_eq!(pid_of_character(&pids, &rows, &facts, 12), None);
+        // one game whose character is not known: no fallback to it
+        let unknown = [fact_of(A, None)];
+        assert_eq!(pid_of_character(&[100], &[(100, A)], &unknown, 10), None);
+        // two games that both say 10
+        let both = [fact_of(A, Some(10)), fact_of(B, Some(10))];
+        assert_eq!(pid_of_character(&pids, &rows, &both, 10), None);
+        // a pid that is not a game client is not asked
+        assert_eq!(pid_of_character(&[200], &rows, &facts, 10), None);
+        // two connections of one game, both the same character: one game
+        let c = Endpoint { port: 51002, ..A };
+        let rows2 = [(100, A), (100, c)];
+        let facts2 = [fact_of(A, Some(10)), fact_of(c, Some(10))];
+        assert_eq!(pid_of_character(&[100], &rows2, &facts2, 10), Some(100));
     }
 
     // 1
@@ -295,7 +375,10 @@ mod tests {
         roster.see_line(7, "Aria");
         roster.see_connection(A, t0);
         roster.own_uid(A, 7, t0);
-        assert_eq!(roster.take_changed(t0), Some(vec![fact(A, Some("Aria"))]));
+        assert_eq!(
+            roster.take_changed(t0),
+            Some(vec![with_uid(fact(A, Some("Aria")), 7)])
+        );
         assert_eq!(roster.take_changed(t0), None);
     }
 
@@ -305,9 +388,15 @@ mod tests {
         let t0 = Instant::now();
         let mut roster = Roster::new();
         roster.own_uid(A, 7, t0);
-        assert_eq!(roster.take_changed(t0), Some(vec![fact(A, None)]));
+        assert_eq!(
+            roster.take_changed(t0),
+            Some(vec![with_uid(fact(A, None), 7)])
+        );
         roster.see_line(7, "Aria");
-        assert_eq!(roster.take_changed(t0), Some(vec![fact(A, Some("Aria"))]));
+        assert_eq!(
+            roster.take_changed(t0),
+            Some(vec![with_uid(fact(A, Some("Aria")), 7)])
+        );
     }
 
     // 3
@@ -321,7 +410,10 @@ mod tests {
         roster.see_line(9, "Bob");
         assert_eq!(
             roster.take_changed(t0),
-            Some(vec![fact(A, Some("Aria")), fact(B, Some("Bob"))])
+            Some(vec![
+                with_uid(fact(A, Some("Aria")), 7),
+                with_uid(fact(B, Some("Bob")), 9)
+            ])
         );
         for local_uid in [(A, 7), (B, 9), (A, 7), (B, 9)] {
             roster.own_uid(local_uid.0, local_uid.1, t0);
@@ -337,12 +429,21 @@ mod tests {
         roster.own_uid(A, 7, t0);
         roster.see_line(0, "Me");
         roster.see_line(7, "  ");
-        assert_eq!(roster.take_changed(t0), Some(vec![fact(A, None)]));
+        assert_eq!(
+            roster.take_changed(t0),
+            Some(vec![with_uid(fact(A, None), 7)])
+        );
         roster.see_line(7, "Aria");
         roster.see_line(7, "Ari");
-        assert_eq!(roster.take_changed(t0), Some(vec![fact(A, Some("Ari"))]));
+        assert_eq!(
+            roster.take_changed(t0),
+            Some(vec![with_uid(fact(A, Some("Ari")), 7)])
+        );
         roster.own_uid(A, 8, t0);
-        assert_eq!(roster.take_changed(t0), Some(vec![fact(A, None)]));
+        assert_eq!(
+            roster.take_changed(t0),
+            Some(vec![with_uid(fact(A, None), 8)])
+        );
     }
 
     // 5
@@ -359,11 +460,17 @@ mod tests {
         roster.own_uid(B, 1, t0);
         assert_eq!(
             roster.take_changed(t0),
-            Some(vec![fact(A, Some("First")), fact(B, None)])
+            Some(vec![
+                with_uid(fact(A, Some("First")), 1),
+                with_uid(fact(B, None), 1)
+            ])
         );
         let later = t0 + CLIENT_IDLE_TIMEOUT + Duration::from_secs(1);
         roster.see_connection(B, later);
-        assert_eq!(roster.take_changed(later), Some(vec![fact(B, None)]));
+        assert_eq!(
+            roster.take_changed(later),
+            Some(vec![with_uid(fact(B, None), 1)])
+        );
     }
 
     fn record(uid: u64, guild: u64) -> OwnPlayer {
@@ -546,7 +653,7 @@ mod tests {
         fn send(
             &mut self,
             target: Option<u32>,
-            _channel: SendChatChannel,
+            _channel: SendTarget,
             _text: &str,
         ) -> Result<Option<u32>, SendError> {
             self.0.push(target);
@@ -568,7 +675,7 @@ mod tests {
             &crate::send_hub::VerdictHub::default(),
             &mut fake,
             Some(target),
-            SendChatChannel::World,
+            SendTarget::Public(SendChatChannel::World),
             "hi",
         )
         .unwrap();
