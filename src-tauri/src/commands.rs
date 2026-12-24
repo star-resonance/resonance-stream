@@ -56,6 +56,11 @@ pub fn conversations(app: &AppHandle) -> Vec<resonance_types::ConversationList> 
 }
 
 #[tauri::command]
+pub fn mark_conversation_seen(app: AppHandle, own_uid: u64, friend_uid: u64, number: u64) {
+    crate::io::friends::mark_seen(&app, own_uid, friend_uid, number);
+}
+
+#[tauri::command]
 pub fn get_system_history(state: tauri::State<AppState>) -> Vec<SystemMessage> {
     // Change: Returns specialized SystemMessages
     let history = state.system_history.lock();

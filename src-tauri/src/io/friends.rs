@@ -77,6 +77,22 @@ pub fn lists(app: &AppHandle) -> Vec<ConversationList> {
     lists
 }
 
+/// Sets SRchat's own seen number; the windows hear of it only when it moved.
+pub fn mark_seen(app: &AppHandle, own: u64, friend: u64, number: u64) {
+    let state = app.state::<AppState>();
+    let changed = {
+        let mut store = state.conversations.lock();
+        let changed = store.book.apply_seen(own, friend, number);
+        if changed {
+            store.gate.mark_dirty();
+        }
+        changed
+    };
+    if changed {
+        emit_changed(app, own);
+    }
+}
+
 /// Tells the windows one character's whole list.
 pub fn emit_changed(app: &AppHandle, own: u64) {
     let state = app.state::<AppState>();

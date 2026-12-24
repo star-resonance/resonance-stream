@@ -192,6 +192,9 @@ pub struct Conversation {
     pub last_time: u64,
     /// The last number read in the game; `None`: not known.
     pub read_id: Option<u64>,
+    /// The last number SRchat's own tab showed as seen; `None`: never. Reading here does not
+    /// mark anything read in the game.
+    pub seen_id: Option<u64>,
     pub pinned: bool,
     /// From the game's second connection; `None` until it says (and when it is not read).
     pub online: Option<bool>,
@@ -202,10 +205,11 @@ pub struct Conversation {
 }
 
 impl Conversation {
-    /// Messages not read yet: the newest number minus the last read one, never below 0, and 0
-    /// when the read number is not known.
+    /// Messages not read yet: the newest number minus the larger of the game's read number and
+    /// SRchat's own seen number, never below 0, and 0 when neither is known.
     pub fn unread(&self) -> u64 {
         self.read_id
+            .max(self.seen_id)
             .map_or(0, |read| self.last_id.saturating_sub(read))
     }
 }
@@ -941,6 +945,21 @@ mod tests {
     }
 
     #[test]
+    fn unread_counts_from_the_larger_of_the_read_and_the_seen_number() {
+        let with_seen = |last_id, read_id, seen_id| Conversation {
+            last_id,
+            read_id,
+            seen_id,
+            ..Default::default()
+        };
+        assert_eq!(with_seen(9, Some(4), Some(7)).unread(), 2);
+        assert_eq!(with_seen(9, Some(4), Some(12)).unread(), 0);
+        assert_eq!(with_seen(9, None, Some(7)).unread(), 2);
+        assert_eq!(with_seen(9, Some(8), Some(7)).unread(), 1);
+        assert_eq!(with_seen(9, None, None).unread(), 0);
+    }
+
+    #[test]
     fn unread_is_the_newest_number_minus_the_last_read_one() {
         assert_eq!(conversation(4, Some(3)).unread(), 1);
         assert_eq!(conversation(4, Some(4)).unread(), 0);
@@ -959,6 +978,7 @@ mod tests {
             last_id: 4,
             last_time: 5,
             read_id: Some(3),
+            seen_id: Some(4),
             pinned: true,
             online: None,
             level: None,
@@ -968,7 +988,7 @@ mod tests {
         assert_eq!(
             json,
             serde_json::json!({"ownUid":10,"friendUid":20,"name":"Amber","lastId":4,"lastTime":5,
-                "readId":3,"pinned":true,"online":null,"level":null,"blocked":false})
+                "readId":3,"seenId":4,"pinned":true,"online":null,"level":null,"blocked":false})
         );
         assert_eq!(serde_json::from_value::<Conversation>(json).unwrap(), c);
     }
