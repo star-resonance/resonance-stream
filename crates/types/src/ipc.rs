@@ -108,6 +108,9 @@ commands! {
     GetGuildRelayState = "get_guild_relay_state" {} -> GuildRelayStatePayload;
     /// The whisper conversations of every character seen, each list in order; no message text.
     GetConversations = "get_conversations" {} -> Vec<ConversationList>;
+    /// SRchat's own seen number for one conversation (a friend tab showed it): never goes down,
+    /// sends `conversations-changed` only when it moved, does nothing for an unknown conversation.
+    MarkConversationSeen = "mark_conversation_seen" { own_uid: u64, friend_uid: u64, number: u64 } -> ();
     AnnotateFurigana = "annotate_furigana" { texts: Vec<String> } -> Vec<Vec<RubySpan>>;
     /// A line for the system log from the ui. `level` is a `SystemLogLevel` as it serializes.
     UiSystemMessage = "ui_system_message" { level: String, source: String, message: String } -> ();
@@ -429,7 +432,7 @@ mod tests {
     fn the_backend_registers_exactly_the_commands_listed_here() {
         let listed: BTreeSet<String> = COMMAND_NAMES.iter().map(|n| n.to_string()).collect();
         let registered = registered_commands();
-        assert_eq!(registered.len(), 49, "{registered:?}");
+        assert_eq!(registered.len(), 50, "{registered:?}");
         assert_eq!(listed, registered);
     }
 

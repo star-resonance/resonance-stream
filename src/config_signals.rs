@@ -12,7 +12,7 @@ use crate::ui_types::{
 };
 use leptos::prelude::{signal, GetUntracked, ReadSignal, Set, WriteSignal};
 use resonance_types::FavoritesState;
-use resonance_types::GuildRelayConfig;
+use resonance_types::{FriendTab, GuildRelayConfig};
 use std::collections::HashMap;
 
 /// A saved font size of this or less is taken for a broken config.
@@ -104,6 +104,8 @@ pub struct ConfigSignals {
     pub set_nav_tabs: WriteSignal<Vec<String>>,
     pub click_through_hold_key: ReadSignal<ClickThroughHoldKey>,
     pub set_click_through_hold_key: WriteSignal<ClickThroughHoldKey>,
+    pub friend_tabs: ReadSignal<Vec<FriendTab>>,
+    pub set_friend_tabs: WriteSignal<Vec<FriendTab>>,
 }
 
 impl ConfigSignals {
@@ -157,6 +159,7 @@ impl ConfigSignals {
         let (nav_tabs, set_nav_tabs) = signal::<Vec<String>>(resonance_types::default_nav_tabs());
         let (click_through_hold_key, set_click_through_hold_key) =
             signal::<ClickThroughHoldKey>(ClickThroughHoldKey::default());
+        let (friend_tabs, set_friend_tabs) = signal::<Vec<FriendTab>>(Vec::new());
         ConfigSignals {
             init_done,
             set_init_done,
@@ -238,6 +241,8 @@ impl ConfigSignals {
             set_nav_tabs,
             click_through_hold_key,
             set_click_through_hold_key,
+            friend_tabs,
+            set_friend_tabs,
         }
     }
 
@@ -284,6 +289,7 @@ impl ConfigSignals {
             guild_relay: self.guild_relay.get_untracked(),
             nav_tabs: self.nav_tabs.get_untracked(),
             click_through_hold_key: self.click_through_hold_key.get_untracked(),
+            friend_tabs: self.friend_tabs.get_untracked(),
         }
     }
 
@@ -349,6 +355,7 @@ impl ConfigSignals {
             guild_relay,
             nav_tabs,
             click_through_hold_key,
+            friend_tabs,
         } = config;
         self.set_init_done.set(init_done);
         self.set_use_translation.set(use_translation);
@@ -407,6 +414,7 @@ impl ConfigSignals {
         self.set_guild_relay.set(guild_relay);
         self.set_nav_tabs.set(nav_tabs);
         self.set_click_through_hold_key.set(click_through_hold_key);
+        self.set_friend_tabs.set(friend_tabs);
     }
 }
 
@@ -465,6 +473,11 @@ mod tests {
             },
             nav_tabs: vec!["길드".into(), "파티".into()],
             click_through_hold_key: ClickThroughHoldKey::Shift,
+            friend_tabs: vec![FriendTab {
+                own_uid: 10,
+                friend_uid: 21,
+                name: "Bea".into(),
+            }],
         }
     }
 

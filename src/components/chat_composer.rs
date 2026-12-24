@@ -1,8 +1,8 @@
 use crate::composer_view::{
-    add_block, block_from, can_send_now, channel_options, clears_choice, clears_draft,
-    client_from_value, client_options, counter_over, counter_text, counting, enter_sends,
-    module_line, prune, seconds_left, send_plan, send_request, send_target, show_picker,
-    shown_status, status_of, stored_channel, tab_pick, CooldownBlock, SendPlan, Status, Tone,
+    add_block, block_from, channel_options, clears_choice, clears_draft, client_from_value,
+    client_options, counter_over, counter_text, counting, enter_sends, module_line, prune,
+    seconds_left, send_allowed, send_plan, send_request, send_target, show_picker, shown_status,
+    status_of, stored_channel, tab_allows_sending, tab_pick, CooldownBlock, SendPlan, Status, Tone,
     COUNTER_TITLE,
 };
 use crate::event_listener::Listener;
@@ -102,7 +102,10 @@ pub fn ChatComposer() -> impl IntoView {
         )
     };
     let shown = move || shown_status(status.get().as_ref(), left());
-    let can_send_view = move || can_send_now(&draft.get(), sending.get(), left());
+    let can_send_view =
+        move || send_allowed(&active_tab.get(), &draft.get(), sending.get(), left());
+    // On a friend tab the box is hidden, not removed (a draft survives), and nothing sends.
+    let on_friend_tab = move || !tab_allows_sending(&active_tab.get());
 
     Effect::new(move |_| {
         let running = counting(&blocks.get(), now.get_untracked());
@@ -133,7 +136,12 @@ pub fn ChatComposer() -> impl IntoView {
     });
 
     let send = move || {
-        if !can_send_now(&draft.get_untracked(), sending.get_untracked(), left()) {
+        if !send_allowed(
+            &active_tab.get_untracked(),
+            &draft.get_untracked(),
+            sending.get_untracked(),
+            left(),
+        ) {
             return;
         }
         sending.set(true);
@@ -184,7 +192,12 @@ pub fn ChatComposer() -> impl IntoView {
     };
 
     view! {
-        <div class="flex flex-col shrink-0 border-t border-base-content/10">
+        <Show when=on_friend_tab>
+            <div class="shrink-0 border-t border-base-content/10 px-2 py-1.5 text-[11px] text-base-content/60">
+                {crate::friend_view::NO_SEND_LINE}
+            </div>
+        </Show>
+        <div class="flex flex-col shrink-0 border-t border-base-content/10" class:hidden=on_friend_tab>
             <div class="flex items-center gap-1 px-2 py-1">
                 <select
                     class="select select-xs w-auto"

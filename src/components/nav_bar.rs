@@ -1,7 +1,7 @@
-use crate::chat_view::{
-    active_shown, hidden_tabs, hide_tab, show_tab, shown_tabs, switch_shown, Tab,
-};
+use crate::chat_view::{active_shown, bar_tabs, hide_tab, show_tab, shown_tabs, switch_shown, Tab};
+use crate::components::friend_menu::{AddMenu, FriendTabButton, FriendTabMenu};
 use crate::components::icons::{self, icon};
+use crate::friend_view::{self, outside_unread, Opened};
 use crate::readability::{
     nav_bar_bg, tab_label_class, WINDOW_BUTTON, WINDOW_BUTTON_ACTIVE, WINDOW_BUTTON_CLOSE,
 };
@@ -11,6 +11,7 @@ use crate::ui_types::{default_tab_limit, Channel, SystemLogLevel};
 use crate::utils::add_system_log;
 use leptos::ev::{click, keydown, mousedown};
 use leptos::html::{Button, Div, Input, Ul};
+use leptos::portal::Portal;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use resonance_types::ipc::{event, CloseWindow, OpenPopup, SetAlwaysOnTop};
@@ -55,12 +56,21 @@ pub fn NavBar() -> impl IntoView {
     let (is_search_open, set_is_search_open) = signal(false);
     let (is_controls_open, set_is_controls_open) = signal(false);
     let (context_menu_open, set_context_menu_open) = signal(None::<String>);
-    // The (+) button's list of hidden tabs.
+    // The (+) button's list: hidden tabs, then the conversations without a tab.
     let (add_menu_open, set_add_menu_open) = signal(false);
+    // Where the open menus go (they are in a `Portal`, so the scrolling strip cannot cut them).
+    let (menu_pos, set_menu_pos) = signal((0, 0));
+    let (add_menu_pos, set_add_menu_pos) = signal((0, 0));
+    // A friend tab's own right-click menu: which tab.
+    let (friend_menu_open, set_friend_menu_open) = signal(None::<(u64, u64)>);
+    // The 21st friend tab was refused: said in the (+) list.
+    let (add_refused, set_add_refused) = signal(false);
 
     // Opens `tab` as `active_tab`, clearing what it had unread.
     let open_tab = move |tab: Tab| {
-        signals.config.set_active_tab.set(tab.label().to_string());
+        signals.config.set_active_tab.set(tab.stored());
+        // A friend tab opened by a click or the shortcut is seen at once; one restored at start is not.
+        signals.chat.set_friend_seen_armed.set(tab.is_friend());
         signals.chat.set_unread_count.set(0);
         let filters = signals.config.custom_tab_filters.get_untracked();
         signals
@@ -72,6 +82,42 @@ pub fn NavBar() -> impl IntoView {
         actions.save_config.dispatch(());
     };
 
+    // Closes a friend tab; the active one gives way to the tab on its left.
+    let close_friend = move |own: u64, friend: u64| {
+        let tab = Tab::Friend(own, friend);
+        let active = Tab::from_label(&signals.config.active_tab.get_untracked());
+        let bar = bar_tabs(
+            &signals.config.nav_tabs.get_untracked(),
+            signals.config.debug_mode.get_untracked(),
+            &signals.config.friend_tabs.get_untracked(),
+        );
+        signals.config.set_friend_tabs.update(|tabs| {
+            friend_view::close(tabs, own, friend);
+        });
+        set_friend_menu_open.set(None);
+        if active == tab {
+            if let Some(next) = friend_view::after_close(&bar, tab) {
+                open_tab(next);
+                return;
+            }
+        }
+        actions.save_config.dispatch(());
+    };
+    // Opens (or goes to) a friend's tab; the 21st is refused with a line in the (+) list.
+    let open_friend = move |own: u64, friend: u64, name: String| {
+        let mut opened = Opened::New;
+        signals
+            .config
+            .set_friend_tabs
+            .update(|tabs| opened = friend_view::open(tabs, own, friend, &name));
+        if opened == Opened::Full {
+            set_add_refused.set(true);
+            return;
+        }
+        set_add_menu_open.set(false);
+        open_tab(Tab::Friend(own, friend));
+    };
+
     // A hidden active tab (hidden just now, or the system tab after debug
     // mode goes off) gives way to the bar's first tab.
     Effect::new(move |_| {
@@ -80,10 +126,27 @@ pub fn NavBar() -> impl IntoView {
             &active,
             &signals.config.nav_tabs.get(),
             signals.config.debug_mode.get(),
+            &signals.config.friend_tabs.get(),
         );
-        if shown.label() != active {
+        if shown.stored() != active {
             open_tab(shown);
         }
+    });
+
+    let strip_ref = NodeRef::<Div>::new();
+    // The strip scrolls sideways when full: the active tab is brought into view.
+    Effect::new(move |_| {
+        let active = signals.config.active_tab.get();
+        signals.config.friend_tabs.track();
+        let id = format!("tab-{}", active.replace(':', "-"));
+        request_animation_frame(move || {
+            let found = strip_ref
+                .get()
+                .and_then(|strip| strip.query_selector(&format!("[id='{id}']")).ok().flatten());
+            if let Some(tab) = found {
+                tab.scroll_into_view();
+            }
+        });
     });
 
     // The buttons both modes show -- cheat sheet, favorites, pin -- share their handlers.
@@ -115,6 +178,8 @@ pub fn NavBar() -> impl IntoView {
     // The open right-click menu (only one is open at a time).
     let tab_menu_ref = NodeRef::<Ul>::new();
     let add_menu_ref = NodeRef::<Div>::new();
+    let add_btn_ref = NodeRef::<Button>::new();
+    let friend_menu_ref = NodeRef::<Div>::new();
 
     let toggle_search = move |_| {
         let new_state = !is_search_open.get_untracked();
@@ -151,12 +216,10 @@ pub fn NavBar() -> impl IntoView {
                 let next_tab = switch_shown(
                     &signals.config.active_tab.get_untracked(),
                     &signals.config.nav_tabs.get_untracked(),
+                    &signals.config.friend_tabs.get_untracked(),
                 );
 
-                signals
-                    .config
-                    .set_active_tab
-                    .set(next_tab.label().to_string());
+                signals.config.set_active_tab.set(next_tab.stored());
                 signals.chat.set_unread_count.set(0);
 
                 let filters = signals.config.custom_tab_filters.get_untracked();
@@ -190,8 +253,16 @@ pub fn NavBar() -> impl IntoView {
         {
             set_context_menu_open.set(None);
         }
-        if add_menu_open.get_untracked() && outside(add_menu_ref.get().map(Into::into)) {
+        if add_menu_open.get_untracked()
+            && outside(add_menu_ref.get().map(Into::into))
+            && outside(add_btn_ref.get().map(Into::into))
+        {
             set_add_menu_open.set(false);
+        }
+        if friend_menu_open.get_untracked().is_some()
+            && outside(friend_menu_ref.get().map(Into::into))
+        {
+            set_friend_menu_open.set(None);
         }
     });
 
@@ -231,9 +302,27 @@ pub fn NavBar() -> impl IntoView {
             data-tauri-drag-region
         >
             // --- LEFT: DaisyUI Tabs ---
-            <div class="flex items-center gap-0.5 bg-base-content/5 p-0.5 rounded-lg min-w-0">
+            <div
+                node_ref=strip_ref
+                class="flex items-center gap-0.5 bg-base-content/5 p-0.5 rounded-lg min-w-0 overflow-x-auto [scrollbar-width:none]"
+            >
                 {move || {
-                    shown_tabs(&signals.config.nav_tabs.get(), signals.config.debug_mode.get()).into_iter().map(|tab| {
+                    bar_tabs(&signals.config.nav_tabs.get(), signals.config.debug_mode.get(), &signals.config.friend_tabs.get()).into_iter().map(|tab| {
+                        if let Tab::Friend(own, friend) = tab {
+                            return view! {
+                                <FriendTabButton
+                                    own=own
+                                    friend=friend
+                                    on_open=Callback::new(move |_| open_tab(tab))
+                                    on_close=Callback::new(move |_| close_friend(own, friend))
+                                    on_menu=Callback::new(move |pos| {
+                                        set_context_menu_open.set(None);
+                                        set_menu_pos.set(pos);
+                                        set_friend_menu_open.set(Some((own, friend)));
+                                    })
+                                />
+                            }.into_any();
+                        }
                         let full = tab.label();
                         let db_key = tab.key();
                                                 let has_archive_setting = tab.has_archive_setting();
@@ -245,17 +334,18 @@ pub fn NavBar() -> impl IntoView {
                             Tab::Channel(_) | Tab::System => {
                                 *signals.chat.unread_counts.get().get(db_key).unwrap_or(&0)
                             }
-                            Tab::All | Tab::Custom => 0,
+                            Tab::All | Tab::Custom | Tab::Friend(..) => 0,
                         });
 
                                                 let dot = tab.dot_class();
 
                         view! {
                             // REMOVED dropdown classes, replaced with standard relative flex
-                            <div class="relative flex items-center h-full">
+                            <div class="relative flex items-center h-full shrink-0">
 
                                 // 1. THE TAB BUTTON
                                 <button
+                                    id=format!("tab-{}", tab.stored())
                                     title=full
                                     class=move || format!(
                                         "flex items-center gap-1.5 h-7 px-2.5 rounded-md text-xs whitespace-nowrap transition-colors {}",
@@ -265,6 +355,8 @@ pub fn NavBar() -> impl IntoView {
                                     on:contextmenu=move |ev| {
                                         ev.prevent_default();
                                         if tab != Tab::System {
+                                            set_menu_pos.set((ev.client_x(), ev.client_y()));
+                                            set_friend_menu_open.set(None);
                                             set_context_menu_open.set(Some(db_key_click.clone()));
                                         }
                                     }
@@ -280,9 +372,14 @@ pub fn NavBar() -> impl IntoView {
 
                                 // 2. THE SETTINGS DROPDOWN MENU
                                 <Show when=move || context_menu_open.get() == Some(db_key_drop.clone())>
+                                    <Portal>
                                     <ul
                                         node_ref=tab_menu_ref
-                                        class="absolute top-full left-0 z-[100] menu p-3 shadow-2xl bg-base-300 rounded-box w-64 border border-base-content/10 mt-1 space-y-3 cursor-default animate-in fade-in slide-in-from-top-2 duration-100"
+                                        class="fixed z-[100] menu p-3 shadow-2xl bg-base-300 rounded-box w-64 border border-base-content/10 space-y-3 cursor-default animate-in fade-in slide-in-from-top-2 duration-100"
+                                        style=move || {
+                                            let (x, y) = menu_pos.get();
+                                            format!("top: {}px; left: min({}px, calc(100vw - 16.5rem));", y + 6, x)
+                                        }
                                         on:click=move |ev| ev.stop_propagation() // Prevent clicks from closing the menu
                                     >
                                         <h3 class="text-[11px] font-black opacity-50 border-b border-base-content/10 pb-1.5 uppercase tracking-wider">
@@ -373,43 +470,60 @@ pub fn NavBar() -> impl IntoView {
                                             "탭 숨기기"
                                         </button>
                                     </ul>
+                                    </Portal>
                                 </Show>
                             </div>
-                        }
+                        }.into_any()
                     }).collect_view()
                 }}
 
-                // --- (+): add a hidden tab back ---
-                <div class="relative flex items-center h-full" node_ref=add_menu_ref>
+                // --- (+): add a hidden tab back, or open a friend's tab ---
+                <div class="relative flex items-center h-full shrink-0">
                     <button
-                        class="h-7 w-7 rounded-md text-sm font-bold text-base-content/50 hover:text-base-content hover:bg-base-content/5 disabled:opacity-30 disabled:hover:bg-transparent"
-                        title=move || if hidden_tabs(&signals.config.nav_tabs.get()).is_empty() { "모든 탭이 표시되어 있습니다" } else { "탭 추가" }
-                        disabled=move || hidden_tabs(&signals.config.nav_tabs.get()).is_empty()
-                        on:click=move |_| set_add_menu_open.update(|open| *open = !*open)
+                        node_ref=add_btn_ref
+                        class="relative h-7 w-7 rounded-md text-sm font-bold text-base-content/50 hover:text-base-content hover:bg-base-content/5 disabled:opacity-30 disabled:hover:bg-transparent"
+                        title="탭 추가"
+                        on:click=move |ev| {
+                            // Under the pointer: the menu is clamped to the window in its style.
+                            set_add_menu_pos.set((ev.client_x() - 12, ev.client_y() + 10));
+                            set_add_refused.set(false);
+                            set_add_menu_open.update(|open| *open = !*open);
+                        }
                     >
                         "＋"
+                        <Show when=move || { signals.chat.conversations.with(|lists| signals.config.friend_tabs.with(|open| outside_unread(lists, open))) > 0 }>
+                            <span
+                                class="absolute top-0 right-0 min-w-3.5 h-3.5 px-0.5 rounded-full bg-error text-error-content text-[9px] font-bold leading-[14px] text-center"
+                                title="탭이 없는 친구의 읽지 않은 메시지"
+                            >
+                                {move || friend_view::count_text(signals.chat.conversations.with(|lists| signals.config.friend_tabs.with(|open| outside_unread(lists, open))))}
+                            </span>
+                        </Show>
                     </button>
-                    <Show when=move || add_menu_open.get()>
-                        <ul class="absolute top-full left-0 z-[100] menu menu-xs p-1.5 shadow-2xl bg-base-300 rounded-box w-36 border border-base-content/10 mt-1 animate-in fade-in slide-in-from-top-2 duration-100">
-                            <li class="menu-title text-[10px] px-2 py-1">"탭 추가"</li>
-                            {move || hidden_tabs(&signals.config.nav_tabs.get()).into_iter().map(|tab| view! {
-                                <li>
-                                    <button class="flex items-center gap-2 text-xs"
-                                        on:click=move |_| {
-                                            signals.config.set_nav_tabs.update(|list| show_tab(list, tab));
-                                            set_add_menu_open.set(false);
-                                            open_tab(tab);
-                                        }
-                                    >
-                                        <span class=format!("size-2 rounded-full shrink-0 {}", tab.dot_class())></span>
-                                        {tab.label()}
-                                    </button>
-                                </li>
-                            }).collect_view()}
-                        </ul>
-                    </Show>
                 </div>
             </div>
+            <AddMenu
+                open=add_menu_open
+                pos=add_menu_pos
+                menu_ref=add_menu_ref
+                refused=add_refused
+                on_channel=Callback::new(move |tab: Tab| {
+                    signals.config.set_nav_tabs.update(|list| show_tab(list, tab));
+                    set_add_menu_open.set(false);
+                    open_tab(tab);
+                })
+                on_friend=Callback::new(move |(own, friend, name): (u64, u64, String)| open_friend(own, friend, name))
+            />
+            <FriendTabMenu
+                open=Signal::derive(move || friend_menu_open.get().is_some())
+                pos=menu_pos
+                menu_ref=friend_menu_ref
+                on_close=Callback::new(move |_| {
+                    if let Some((own, friend)) = friend_menu_open.get_untracked() {
+                        close_friend(own, friend);
+                    }
+                })
+            />
 
             // ==========================================
             // CENTER: GLOBAL SEARCH PALETTE

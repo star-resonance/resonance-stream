@@ -1,8 +1,10 @@
 //! Which chat messages a view shows. Pure functions, so they are tested on
 //! the host (`cargo test -p resonance-stream-ui`) without a browser.
 
+use crate::friend_view;
 use crate::ui_types::{default_tab_limit, Channel, ChatMessage};
 use resonance_types::emote::without_ids;
+use resonance_types::FriendTab;
 use std::collections::{HashMap, VecDeque};
 
 pub use crate::ui_types::{ALL_TAB, CUSTOM_TAB, SYSTEM_TAB};
@@ -14,6 +16,8 @@ pub enum Tab {
     Custom,
     System,
     Channel(Channel),
+    /// One friend's tab: my character's ID and the friend's.
+    Friend(u64, u64),
 }
 
 impl Tab {
@@ -63,10 +67,14 @@ impl Tab {
             ALL_TAB => Some(Tab::All),
             CUSTOM_TAB => Some(Tab::Custom),
             SYSTEM_TAB => Some(Tab::System),
-            // There is no plain 친구 tab (the friend tabs come later).
-            other => Channel::from_label(other)
-                .filter(|&channel| channel != Channel::Friend)
-                .map(Tab::Channel),
+            // There is no plain 친구 tab: a friend tab is `FRIEND:<own>:<friend>`.
+            other => friend_view::parse_tab(other)
+                .map(|(own, friend)| Tab::Friend(own, friend))
+                .or_else(|| {
+                    Channel::from_label(other)
+                        .filter(|&channel| channel != Channel::Friend)
+                        .map(Tab::Channel)
+                }),
         }
     }
 
@@ -75,14 +83,28 @@ impl Tab {
         Self::parse(label).unwrap_or(Tab::Channel(Channel::World))
     }
 
-    /// The tab's label: what the nav bar shows and `active_tab` stores.
+    /// The tab's label: what the nav bar shows. A friend tab shows the friend's name instead,
+    /// so its label is only the channel's (`친구`); `active_tab` stores [`stored`](Self::stored).
     pub fn label(self) -> &'static str {
         match self {
             Tab::All => ALL_TAB,
             Tab::Custom => CUSTOM_TAB,
             Tab::System => SYSTEM_TAB,
             Tab::Channel(channel) => channel.label(),
+            Tab::Friend(..) => Channel::Friend.label(),
         }
+    }
+
+    /// How `active_tab` stores the tab: its label, or `FRIEND:<own>:<friend>`.
+    pub fn stored(self) -> String {
+        match self {
+            Tab::Friend(own, friend) => friend_view::tab_text(own, friend),
+            other => other.label().to_string(),
+        }
+    }
+
+    pub fn is_friend(self) -> bool {
+        matches!(self, Tab::Friend(..))
     }
 
     /// The tab's key in `tab_limits`, the unread counts and the context menu:
@@ -93,6 +115,7 @@ impl Tab {
             Tab::Custom => CUSTOM_TAB,
             Tab::System => "SYSTEM",
             Tab::Channel(channel) => channel.as_str(),
+            Tab::Friend(..) => Channel::Friend.as_str(),
         }
     }
 
@@ -107,7 +130,7 @@ impl Tab {
             Tab::Channel(Channel::Party) => "bg-sky-500",
             Tab::Channel(Channel::Local) => "bg-base-content/30",
             Tab::Channel(Channel::Beginner) => "bg-amber-500",
-            Tab::Channel(Channel::Friend) => "bg-pink-500",
+            Tab::Channel(Channel::Friend) | Tab::Friend(..) => "bg-pink-500",
         }
     }
 
@@ -124,6 +147,22 @@ impl Tab {
             Tab::Custom => custom_filters.iter().any(|c| c == channel.as_str()),
             Tab::System => false,
             Tab::Channel(own) => channel == own,
+            Tab::Friend(..) => channel == Channel::Friend,
+        }
+    }
+
+    /// Does this message belong to the tab? Like [`shows_channel`](Self::shows_channel), but a
+    /// friend tab holds only its own friend's lines with my character: a line without my
+    /// character's ID (not known yet) is in no friend tab.
+    pub fn shows_message(self, m: &ChatMessage, custom_filters: &[String]) -> bool {
+        match self {
+            Tab::Friend(own, friend) => {
+                own != 0
+                    && m.channel == Channel::Friend
+                    && m.own_uid == own
+                    && m.friend_uid() == Some(friend)
+            }
+            other => other.shows_channel(m.channel, custom_filters),
         }
     }
 
@@ -140,6 +179,8 @@ impl Tab {
             Tab::System | Tab::Channel(_) => {
                 counts.remove(self.key());
             }
+            // A friend tab counts from its conversation (the seen number), not from here.
+            Tab::Friend(..) => {}
         }
     }
 
@@ -183,6 +224,21 @@ pub fn shown_tabs(nav_tabs: &[String], debug_mode: bool) -> Vec<Tab> {
     tabs
 }
 
+/// Every tab of the bar, in order: the channel tabs (`shown_tabs`), then the open friend
+/// tabs in the order they were opened, then the system tab in debug mode.
+pub fn bar_tabs(nav_tabs: &[String], debug_mode: bool, friend_tabs: &[FriendTab]) -> Vec<Tab> {
+    let mut tabs = shown_tabs(nav_tabs, false);
+    tabs.extend(
+        friend_tabs
+            .iter()
+            .map(|f| Tab::Friend(f.own_uid, f.friend_uid)),
+    );
+    if debug_mode {
+        tabs.push(Tab::System);
+    }
+    tabs
+}
+
 /// The tabs the (+) button offers: the ones the bar does not show.
 pub fn hidden_tabs(nav_tabs: &[String]) -> Vec<Tab> {
     let shown = shown_tabs(nav_tabs, false);
@@ -216,26 +272,36 @@ pub fn hide_tab(nav_tabs: &mut Vec<String>, tab: Tab) -> bool {
 
 /// The tab to show for the stored active tab `active`: itself while the bar
 /// shows it, else the bar's first tab.
-pub fn active_shown(active: &str, nav_tabs: &[String], debug_mode: bool) -> Tab {
-    let shown = shown_tabs(nav_tabs, debug_mode);
+pub fn active_shown(
+    active: &str,
+    nav_tabs: &[String],
+    debug_mode: bool,
+    friend_tabs: &[FriendTab],
+) -> Tab {
+    let shown = bar_tabs(nav_tabs, debug_mode, friend_tabs);
     Tab::parse(active)
         .filter(|tab| shown.contains(tab))
         .unwrap_or(shown[0])
 }
 
 /// The tab the tab-switch shortcut goes to from `current`: the next shown
-/// tab of [`Tab::SWITCH_ORDER`], its first one from a tab outside it; the
-/// bar's first tab when it shows none of them.
-pub fn switch_shown(current: &str, nav_tabs: &[String]) -> Tab {
+/// tab of [`Tab::SWITCH_ORDER`] and then the open friend tabs, its first one from a tab
+/// outside them; the bar's first tab when it shows none of them.
+pub fn switch_shown(current: &str, nav_tabs: &[String], friend_tabs: &[FriendTab]) -> Tab {
     let shown = shown_tabs(nav_tabs, false);
-    let cycle: Vec<Tab> = Tab::SWITCH_ORDER
+    let mut cycle: Vec<Tab> = Tab::SWITCH_ORDER
         .into_iter()
         .filter(|tab| shown.contains(tab))
         .collect();
+    cycle.extend(
+        friend_tabs
+            .iter()
+            .map(|f| Tab::Friend(f.own_uid, f.friend_uid)),
+    );
     if cycle.is_empty() {
         return shown[0];
     }
-    match cycle.iter().position(|tab| tab.label() == current) {
+    match cycle.iter().position(|tab| tab.stored() == current) {
         Some(i) => cycle[(i + 1) % cycle.len()],
         None => cycle[0],
     }
@@ -482,7 +548,7 @@ impl<'a> ChatFilter<'a> {
     }
 
     pub fn matches(&self, m: &ChatMessage) -> bool {
-        if !self.tab.shows_channel(m.channel, self.custom_filters) {
+        if !self.tab.shows_message(m, self.custom_filters) {
             return false;
         }
         if m.channel == Channel::World && m.level < self.min_level {
@@ -825,41 +891,44 @@ mod tests {
     fn a_hidden_active_tab_gives_way_to_the_first_shown_one() {
         let chosen = nav(&["길드", "파티"]);
         assert_eq!(
-            active_shown("파티", &chosen, false),
+            active_shown("파티", &chosen, false, &[]),
             Tab::Channel(Channel::Party)
         );
         assert_eq!(
-            active_shown("전체", &chosen, false),
+            active_shown("전체", &chosen, false, &[]),
             Tab::Channel(Channel::Guild)
         );
         assert_eq!(
-            active_shown("시스템", &chosen, false),
+            active_shown("시스템", &chosen, false, &[]),
             Tab::Channel(Channel::Guild)
         );
-        assert_eq!(active_shown("시스템", &chosen, true), Tab::System);
+        assert_eq!(active_shown("시스템", &chosen, true, &[]), Tab::System);
     }
 
     #[test]
     fn the_tab_switch_shortcut_cycles_only_the_shown_tabs() {
         let chosen = nav(&["전체", "길드", "파티", "커스텀"]);
         assert_eq!(
-            switch_shown("커스텀", &chosen),
+            switch_shown("커스텀", &chosen, &[]),
             Tab::Channel(Channel::Guild)
         );
-        assert_eq!(switch_shown("길드", &chosen), Tab::Channel(Channel::Party));
-        assert_eq!(switch_shown("파티", &chosen), Tab::Custom);
+        assert_eq!(
+            switch_shown("길드", &chosen, &[]),
+            Tab::Channel(Channel::Party)
+        );
+        assert_eq!(switch_shown("파티", &chosen, &[]), Tab::Custom);
         // From a tab outside the cycle (the all-tab, a hidden one): its first.
-        assert_eq!(switch_shown("전체", &chosen), Tab::Custom);
-        assert_eq!(switch_shown("월드", &chosen), Tab::Custom);
+        assert_eq!(switch_shown("전체", &chosen, &[]), Tab::Custom);
+        assert_eq!(switch_shown("월드", &chosen, &[]), Tab::Custom);
         // Only the all-tab shown: it stays.
-        assert_eq!(switch_shown("전체", &nav(&["전체"])), Tab::All);
+        assert_eq!(switch_shown("전체", &nav(&["전체"]), &[]), Tab::All);
         // The default bar cycles as it always did.
         let defaults = resonance_types::default_nav_tabs();
         assert_eq!(
-            switch_shown("초보자", &defaults),
+            switch_shown("초보자", &defaults, &[]),
             Tab::switch_from("초보자")
         );
-        assert_eq!(switch_shown("전체", &defaults), Tab::Custom);
+        assert_eq!(switch_shown("전체", &defaults, &[]), Tab::Custom);
     }
 
     #[test]
@@ -1244,5 +1313,122 @@ mod tests {
             store.add(pid, Channel::World, row, &filters, &limits);
         }
         assert_eq!(dropped.load(std::sync::atomic::Ordering::SeqCst), 2);
+    }
+
+    // --- friend tabs -----------------------------------------------------------------------
+    // Invented IDs: my characters 10 and 11; friends 20 and 21.
+
+    fn whisper(uid: u64, target_uid: u64, own_uid: u64) -> ChatMessage {
+        ChatMessage {
+            channel: Channel::Friend,
+            uid,
+            target_uid,
+            own_uid,
+            ..Default::default()
+        }
+    }
+
+    fn friend_tab(own: u64, friend: u64) -> FriendTab {
+        FriendTab {
+            own_uid: own,
+            friend_uid: friend,
+            name: "x".into(),
+        }
+    }
+
+    #[test]
+    fn a_friend_tab_shows_that_friends_lines_and_mine_to_that_friend_only() {
+        let tab = Tab::Friend(10, 20);
+        // From friend 20 to me; from me to 20.
+        assert!(tab.shows_message(&whisper(20, 10, 10), &[]));
+        assert!(tab.shows_message(&whisper(10, 20, 10), &[]));
+        // Friend 21's, and mine to 21.
+        assert!(!tab.shows_message(&whisper(21, 10, 10), &[]));
+        assert!(!tab.shows_message(&whisper(10, 21, 10), &[]));
+        // The same friend with my other character.
+        assert!(!tab.shows_message(&whisper(20, 11, 11), &[]));
+        assert!(!tab.shows_message(&whisper(11, 20, 11), &[]));
+        // Not a whisper at all.
+        let world = ChatMessage {
+            channel: Channel::World,
+            ..whisper(20, 10, 10)
+        };
+        assert!(!tab.shows_message(&world, &[]));
+    }
+
+    #[test]
+    fn a_line_without_my_id_shows_in_no_friend_tab_until_the_update_brings_it() {
+        let tab = Tab::Friend(10, 20);
+        let mut line = whisper(20, 0, 0);
+        assert!(!tab.shows_message(&line, &[]));
+        // The filter reads the row as it is now: the update fills my ID and the line appears.
+        line.own_uid = 10;
+        line.target_uid = 10;
+        assert!(tab.shows_message(&line, &[]));
+        let filter = ChatFilter::new(tab, &[], 0, "");
+        assert!(filter.matches(&line));
+        assert!(!ChatFilter::new(Tab::Friend(10, 21), &[], 0, "").matches(&line));
+    }
+
+    #[test]
+    fn the_all_tab_and_the_custom_tab_still_show_friend_lines() {
+        let line = whisper(20, 10, 10);
+        let custom = vec!["FRIEND".to_string()];
+        assert!(Tab::All.shows_message(&line, &[]));
+        assert!(Tab::Custom.shows_message(&line, &custom));
+        assert!(!Tab::Channel(Channel::World).shows_message(&line, &[]));
+    }
+
+    #[test]
+    fn the_bar_puts_friend_tabs_after_the_channel_tabs_and_before_the_system_tab() {
+        let nav = nav(&["전체", "길드"]);
+        let friends = [friend_tab(10, 22), friend_tab(10, 20)];
+        assert_eq!(
+            bar_tabs(&nav, true, &friends),
+            [
+                Tab::All,
+                Tab::Channel(Channel::Guild),
+                Tab::Friend(10, 22),
+                Tab::Friend(10, 20),
+                Tab::System
+            ]
+        );
+        assert_eq!(bar_tabs(&nav, false, &[]), shown_tabs(&nav, false));
+    }
+
+    #[test]
+    fn a_stored_friend_tab_is_active_only_while_the_bar_has_it() {
+        let nav = nav(&["길드"]);
+        let friends = [friend_tab(10, 20)];
+        assert_eq!(
+            active_shown("FRIEND:10:20", &nav, false, &friends),
+            Tab::Friend(10, 20)
+        );
+        // Closed in the meantime: the first tab.
+        assert_eq!(
+            active_shown("FRIEND:10:20", &nav, false, &[]),
+            Tab::Channel(Channel::Guild)
+        );
+    }
+
+    #[test]
+    fn the_shortcut_goes_on_to_the_friend_tabs_after_the_channel_tabs() {
+        let nav = nav(&["길드", "파티"]);
+        let friends = [friend_tab(10, 20), friend_tab(10, 21)];
+        assert_eq!(switch_shown("파티", &nav, &friends), Tab::Friend(10, 20));
+        assert_eq!(
+            switch_shown("FRIEND:10:20", &nav, &friends),
+            Tab::Friend(10, 21)
+        );
+        assert_eq!(
+            switch_shown("FRIEND:10:21", &nav, &friends),
+            Tab::Channel(Channel::Guild)
+        );
+    }
+
+    #[test]
+    fn at_least_one_channel_tab_always_stays_whatever_friend_tabs_are_open() {
+        let mut nav = nav(&["길드"]);
+        assert!(!hide_tab(&mut nav, Tab::Channel(Channel::Guild)));
     }
 }

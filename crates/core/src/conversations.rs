@@ -31,6 +31,8 @@ struct Stored {
     last_id: u64,
     last_time: u64,
     read_id: Option<u64>,
+    /// SRchat's own seen number: never goes down, survives a new list.
+    seen_id: Option<u64>,
     pinned: bool,
     /// From the world connection; kept in memory only, never written to the file.
     level: Option<u32>,
@@ -71,12 +73,17 @@ pub enum Input {
         time: u64,
         friend_name: Option<String>,
         from_me: bool,
+        /// My character's own name, when I sent the line.
+        own_name: Option<String>,
     },
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Book {
     characters: BTreeMap<u64, Character>,
+    /// My characters' names, from their own chat lines (kept when a character has no
+    /// conversation).
+    own_names: BTreeMap<u64, String>,
     /// Names of people not in any conversation yet, and when they came.
     waiting: Vec<(Social, Instant)>,
 }
@@ -116,11 +123,12 @@ impl Book {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.characters.is_empty()
+        self.characters.is_empty() && self.own_names.is_empty()
     }
 
     pub fn clear(&mut self) {
         self.characters.clear();
+        self.own_names.clear();
     }
 
     /// Runs `f` on a character (made if absent); whether it changed.
@@ -155,6 +163,7 @@ impl Book {
                         last_id: latest.map_or(0, |l| l.id),
                         last_time: latest.map_or(0, |l| l.time),
                         read_id: entry.read_id,
+                        seen_id: old.get(&entry.friend).and_then(|o| o.seen_id),
                         pinned: entry.pinned,
                         level: old.get(&entry.friend).and_then(|o| o.level),
                         online: old.get(&entry.friend).and_then(|o| o.online),
@@ -211,6 +220,30 @@ impl Book {
                 if let Some(stored) = character.get_mut(&mark.friend) {
                     stored.read_id =
                         Some(stored.read_id.map_or(mark.read_id, |r| r.max(mark.read_id)));
+                }
+            })
+    }
+
+    /// My character's name, from a line it sent. Whether the book changed.
+    pub fn apply_own_name(&mut self, own: u64, name: &str) -> bool {
+        if own == 0 || name.is_empty() || self.own_names.get(&own).is_some_and(|n| n == name) {
+            return false;
+        }
+        self.own_names.insert(own, name.to_owned());
+        true
+    }
+
+    /// SRchat's own seen number for a conversation: it never goes down. Nothing for a
+    /// conversation the book does not have. Whether the book changed.
+    pub fn apply_seen(&mut self, own: u64, friend: u64, number: u64) -> bool {
+        let known = self
+            .characters
+            .get(&own)
+            .is_some_and(|c| c.contains_key(&friend));
+        known
+            && self.change(own, |character| {
+                if let Some(stored) = character.get_mut(&friend) {
+                    stored.seen_id = Some(stored.seen_id.map_or(number, |s| s.max(number)));
                 }
             })
     }
@@ -298,14 +331,21 @@ impl Book {
                 time,
                 friend_name,
                 from_me,
-            } => self.apply_line(Line {
-                own,
-                friend: *friend,
-                number: *number,
-                time: *time,
-                friend_name: friend_name.as_deref(),
-                from_me: *from_me,
-            }),
+                own_name,
+            } => {
+                let named = own_name
+                    .as_deref()
+                    .is_some_and(|name| self.apply_own_name(own, name));
+                let lined = self.apply_line(Line {
+                    own,
+                    friend: *friend,
+                    number: *number,
+                    time: *time,
+                    friend_name: friend_name.as_deref(),
+                    from_me: *from_me,
+                });
+                named || lined
+            }
         }
     }
 
@@ -326,6 +366,7 @@ impl Book {
                             last_id: s.last_id,
                             last_time: s.last_time,
                             read_id: s.read_id,
+                            seen_id: s.seen_id,
                             pinned: s.pinned,
                             online: s.online,
                             level: s.level,
@@ -336,6 +377,7 @@ impl Book {
             });
         ConversationList {
             own_uid: own,
+            own_name: self.own_names.get(&own).cloned(),
             conversations,
         }
     }
@@ -360,14 +402,20 @@ impl Book {
                         let s = &character[&friend];
                         json!({
                             "friendUid": friend, "name": s.name, "lastId": s.last_id,
-                            "lastTime": s.last_time, "readId": s.read_id, "pinned": s.pinned,
+                            "lastTime": s.last_time, "readId": s.read_id, "seenId": s.seen_id,
+                            "pinned": s.pinned,
                         })
                     })
                     .collect();
                 (own.to_string(), Value::Array(rows))
             })
             .collect();
-        json!({ "version": FILE_VERSION, "characters": characters }).to_string()
+        let names: serde_json::Map<String, Value> = self
+            .own_names
+            .iter()
+            .map(|(own, name)| (own.to_string(), json!(name)))
+            .collect();
+        json!({ "version": FILE_VERSION, "characters": characters, "names": names }).to_string()
     }
 
     /// Reads `friends.json`; any other shape is an error (the caller sets the file aside).
@@ -390,6 +438,7 @@ impl Book {
                         last_id: row["lastId"].as_u64().ok_or("no number")?,
                         last_time: row["lastTime"].as_u64().ok_or("no time")?,
                         read_id: row["readId"].as_u64(),
+                        seen_id: row["seenId"].as_u64(),
                         pinned: row["pinned"].as_bool().ok_or("no pinned")?,
                         ..Stored::default()
                     },
@@ -398,6 +447,16 @@ impl Book {
             trim(&mut character);
             if own != 0 && !character.is_empty() {
                 book.characters.insert(own, character);
+            }
+        }
+        // Optional: a file written before has none.
+        if let Some(names) = root["names"].as_object() {
+            for (own, name) in names {
+                if let (Ok(own), Some(name)) = (own.parse::<u64>(), name.as_str()) {
+                    if own != 0 && !name.is_empty() {
+                        book.own_names.insert(own, name.to_owned());
+                    }
+                }
             }
         }
         Ok(book)
@@ -495,6 +554,71 @@ mod tests {
             ],
         );
         book
+    }
+
+    #[test]
+    fn the_seen_number_never_goes_down_and_survives_a_new_list() {
+        let mut book = sample(); // 20: last 4, read 3
+        assert!(book.apply_seen(10, 20, 4));
+        assert_eq!(conv(&book, 10, 20).unread(), 0);
+        assert!(
+            !book.apply_seen(10, 20, 2),
+            "an older number changes nothing"
+        );
+        assert_eq!(conv(&book, 10, 20).seen_id, Some(4));
+        // A new list with the read number 3 keeps the seen number.
+        book.apply_list(
+            10,
+            &[entry(20, Some(3), false, Some(latest(9, 200, 20, 10)))],
+        );
+        let c = conv(&book, 10, 20);
+        assert_eq!((c.seen_id, c.unread()), (Some(4), 5));
+        assert!(
+            !book.apply_seen(10, 99, 5),
+            "an unknown conversation is ignored"
+        );
+        assert!(
+            !book.apply_seen(11, 20, 5),
+            "another character's is another book"
+        );
+    }
+
+    #[test]
+    fn a_file_without_seen_ids_loads_and_one_with_them_keeps_them_without_a_text() {
+        let old = r#"{"version":1,"characters":{"10":[{"friendUid":20,"name":null,"lastId":4,"lastTime":9,"readId":3,"pinned":false}]}}"#;
+        let mut book = Book::from_json(old).unwrap();
+        assert_eq!(conv(&book, 10, 20).seen_id, None);
+        book.apply_seen(10, 20, 4);
+        let text = book.to_json();
+        assert!(text.contains(r#""seenId":4"#), "{text}");
+        let back = Book::from_json(&text).unwrap();
+        assert_eq!(conv(&back, 10, 20).seen_id, Some(4));
+    }
+
+    #[test]
+    fn my_own_line_names_my_character_and_the_name_is_in_the_file() {
+        let mut book = sample();
+        let line = |own_name: Option<&str>| Update {
+            own: 10,
+            input: Input::Line {
+                friend: 20,
+                number: 5,
+                time: 300,
+                friend_name: None,
+                from_me: true,
+                own_name: own_name.map(str::to_owned),
+            },
+        };
+        assert_eq!(book.list(10, none).own_name, None);
+        assert!(book.apply(&line(Some("Mina"))));
+        assert_eq!(book.list(10, none).own_name.as_deref(), Some("Mina"));
+        // The same name again changes nothing about the name (the line itself is old news).
+        assert!(!book.apply(&line(Some("Mina"))));
+        let back = Book::from_json(&book.to_json()).unwrap();
+        assert_eq!(back.list(10, none).own_name.as_deref(), Some("Mina"));
+        // A file written before has no names.
+        let old = r#"{"version":1,"characters":{}}"#;
+        assert!(Book::from_json(old).unwrap().is_empty());
     }
 
     fn social(id: u64, name: &str, level: u32, online: bool) -> Social {
@@ -854,7 +978,8 @@ mod tests {
                 "lastTime",
                 "name",
                 "pinned",
-                "readId"
+                "readId",
+                "seenId"
             ]
         );
     }

@@ -5,6 +5,7 @@ mod cheatsheet_window;
 mod dictionary_add_modal;
 mod dictionary_modal;
 mod favorites_window;
+pub mod friend_menu;
 pub mod icons;
 mod nav_bar;
 mod network_troubleshooter;

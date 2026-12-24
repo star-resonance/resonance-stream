@@ -204,6 +204,7 @@ pub fn run() {
             get_service_states,
             get_guild_relay_state,
             get_conversations,
+            mark_conversation_seen,
             check_all_updates,
             ignore_update,
             download_app_update,

@@ -6,7 +6,7 @@ use std::collections::{HashMap, VecDeque};
 /// are plenty; older ones are forgotten.
 pub const DEFAULT_DEDUP_CAPACITY: usize = 4096;
 
-type Signature = (u64, u64, u64);
+type Signature = (u64, u64, u64, u64);
 
 pub enum ProcessAction {
     IgnoreDuplicate,
@@ -56,7 +56,7 @@ impl MessageProcessor {
         if chat.timestamp == 0 && chat.sequence_id == 0 {
             return None;
         }
-        Some((chat.uid, chat.timestamp, chat.sequence_id))
+        Some((chat.uid, chat.timestamp, chat.sequence_id, chat.target_uid))
     }
 
     /// Key for the same message sent by a second game client: its own sequence id differs, but the
@@ -73,6 +73,7 @@ impl MessageProcessor {
         chat.uid.hash(&mut hasher);
         chat.message.hash(&mut hasher);
         chat.timestamp.hash(&mut hasher);
+        chat.target_uid.hash(&mut hasher);
         Some(hasher.finish())
     }
 
@@ -169,6 +170,41 @@ mod tests {
         match processor.process(&mut msg2, &|uid| blocked.contains_key(&uid)) {
             ProcessAction::IgnoreDuplicate => {} // Success!
             _ => panic!("Expected duplicate to be ignored"),
+        }
+    }
+
+    fn whisper(sequence_id: u64, target_uid: u64, pid: u64) -> ChatMessage {
+        ChatMessage {
+            uid: 10,
+            timestamp: 7000,
+            sequence_id,
+            target_uid,
+            message: "안녕".to_string(),
+            pid,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn two_whispers_to_two_friends_in_one_second_are_both_kept() {
+        let mut processor = MessageProcessor::new();
+        let none = |_: u64| false;
+        // Same sender, second, text and sequence number; only the friend differs.
+        for (target, pid) in [(20, 1), (21, 2)] {
+            let mut msg = whisper(5, target, pid);
+            assert!(matches!(
+                processor.process(&mut msg, &none),
+                ProcessAction::EmitNewMessage
+            ));
+            processor.commit_new_message(&msg);
+        }
+        // The same line twice is one (also from a second client: other sequence number).
+        for (seq, pid) in [(5, 3), (6, 4)] {
+            let mut again = whisper(seq, 20, pid);
+            assert!(matches!(
+                processor.process(&mut again, &none),
+                ProcessAction::IgnoreDuplicate
+            ));
         }
     }
 
