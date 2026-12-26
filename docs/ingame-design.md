@@ -568,7 +568,14 @@ that the service number's high half is zero and that the game writes message typ
   running the client key is none, as for `send_chat`, so both share spacing and the route of the
   answers. The cooldown is one for all friends of a character, apart from the other channels.
 - Neither id nor text is logged: the log holds "friend" and the length.
-- **NOT VERIFIED:** a real send to a friend (Kade, on Windows, with FRD-4b).
+- **The message box (FRD-4b).** On a friend tab the message box calls `send_friend_chat` with the
+  tab's two IDs; the channel and game pickers give way to who gets the message. Each friend tab has
+  its own draft, status line and sending flag (the channel tabs share one); the target is fixed at
+  the key press, so a tab change while the send waits changes nothing. One pure function
+  (`outgoing`) decides what a send does. Refusals 5201, 5202 and 5220 have their own sentences
+  (numbers from the game's list of 2025-10, **not verified** on today's game); any other number
+  shows the general sentence.
+- **NOT VERIFIED:** a real send to a friend, and the refusal numbers (Kade, on Windows).
 
 ## 6. Loading and unloading
 

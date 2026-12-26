@@ -70,7 +70,10 @@ pub fn NavBar() -> impl IntoView {
     let open_tab = move |tab: Tab| {
         signals.config.set_active_tab.set(tab.stored());
         // A friend tab opened by a click or the shortcut is seen at once; one restored at start is not.
-        signals.chat.set_friend_seen_armed.set(tab.is_friend());
+        signals
+            .chat
+            .set_friend_seen_armed
+            .set(friend_view::arms_seen(tab));
         signals.chat.set_unread_count.set(0);
         let filters = signals.config.custom_tab_filters.get_untracked();
         signals
@@ -219,17 +222,8 @@ pub fn NavBar() -> impl IntoView {
                     &signals.config.friend_tabs.get_untracked(),
                 );
 
-                signals.config.set_active_tab.set(next_tab.stored());
-                signals.chat.set_unread_count.set(0);
-
-                let filters = signals.config.custom_tab_filters.get_untracked();
-                signals
-                    .chat
-                    .set_unread_counts
-                    .update(|counts| next_tab.clear_unread(counts, &filters));
-
-                signals.chat.set_is_at_bottom.set(true);
-                actions.save_config.dispatch(());
+                // The same path as a click: a friend tab opened here is seen at once.
+                open_tab(next_tab);
             }) as Box<dyn FnMut(JsValue)>);
 
             let _ = crate::tauri_bridge::listen(event::GLOBAL_TAB_SWITCH, &closure).await;
@@ -301,7 +295,8 @@ pub fn NavBar() -> impl IntoView {
             class=move || format!("@container relative z-50 flex flex-nowrap items-center justify-between gap-x-2 px-2 py-1.5 border-b border-base-content/5 min-h-[44px] select-none transition-all duration-300 overflow-visible {}", if signals.config.compact_mode.get() { "!absolute top-0 inset-x-0 !h-8 !min-h-0 !py-0 !pr-0 opacity-0 hover:opacity-100 focus-within:opacity-100 bg-base-300/95 backdrop-blur-md shadow-lg transition-opacity duration-200" } else { nav_bar_bg(signals.config.overlay_opacity.get()) })
             data-tauri-drag-region
         >
-            // --- LEFT: DaisyUI Tabs ---
+            // --- LEFT: the tab strip scrolls; (+) stays at its right end ---
+            <div class="flex items-center gap-0.5 min-w-0">
             <div
                 node_ref=strip_ref
                 class="flex items-center gap-0.5 bg-base-content/5 p-0.5 rounded-lg min-w-0 overflow-x-auto [scrollbar-width:none]"
@@ -476,6 +471,7 @@ pub fn NavBar() -> impl IntoView {
                         }.into_any()
                     }).collect_view()
                 }}
+            </div>
 
                 // --- (+): add a hidden tab back, or open a friend's tab ---
                 <div class="relative flex items-center h-full shrink-0">

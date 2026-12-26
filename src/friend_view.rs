@@ -12,8 +12,6 @@ pub const UNKNOWN_NAME: &str = "이름 미확인";
 pub const SEARCH_FROM: usize = 9;
 /// The line on a friend tab that has no message yet.
 pub const EMPTY_LINE: &str = "SRchat을 켠 뒤에 주고받은 메시지만 표시됩니다";
-/// The line that stands where the message box would be on a friend tab.
-pub const NO_SEND_LINE: &str = "친구에게 보내기는 아직 지원하지 않습니다";
 /// The refusal when a 21st friend tab is asked for.
 pub const FULL_LINE: &str = "친구 탭은 최대 20개까지 열 수 있습니다";
 
@@ -287,6 +285,12 @@ pub fn row_name(m: &ChatMessage, tab: Tab, lists: &[ConversationList]) -> String
         }
         _ => m.nickname.clone(),
     }
+}
+
+/// Whether opening `tab` by a click or the tab shortcut arms the seen number: a friend tab does.
+/// A tab restored at start does not go through here, so its unread count stays.
+pub fn arms_seen(tab: Tab) -> bool {
+    tab.is_friend()
 }
 
 /// The tab the title bar's compact button switches to, or `None` to keep the active one: the
@@ -606,6 +610,14 @@ mod tests {
         assert_eq!(should_mark(Tab::All, &lists, true, true), None);
         assert_eq!(should_mark(Tab::Friend(10, 99), &lists, true, true), None);
         assert_eq!(should_mark(Tab::Friend(11, 20), &lists, true, true), None);
+    }
+
+    #[test]
+    fn opening_a_friend_tab_by_hand_arms_the_seen_number_and_no_other_tab_does() {
+        assert!(arms_seen(Tab::Friend(10, 20)));
+        assert!(!arms_seen(Tab::All));
+        assert!(!arms_seen(Tab::Custom));
+        assert!(!arms_seen(Tab::System));
     }
 
     #[test]

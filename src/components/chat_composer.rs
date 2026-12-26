@@ -1,8 +1,9 @@
 use crate::composer_view::{
-    add_block, block_from, channel_options, clears_choice, clears_draft, client_from_value,
-    client_options, counter_over, counter_text, counting, enter_sends, module_line, prune,
-    seconds_left, send_allowed, send_plan, send_request, send_target, show_picker, shown_status,
-    status_of, stored_channel, tab_allows_sending, tab_pick, CooldownBlock, SendPlan, Status, Tone,
+    add_block, block_from, block_from_friend, box_key, channel_options, clears_choice,
+    client_from_value, client_options, counter_over, counter_text, counting, enter_sends,
+    friend_seconds_left, module_line, outgoing, placeholder_for, prune, seconds_left, send_allowed,
+    send_plan, send_request, send_target, show_picker, shown_status, stored_channel, tab_pick,
+    target_line, unknown_refusal_code, BoxKey, Boxes, CooldownBlock, Outgoing, SendPlan, Tone,
     COUNTER_TITLE,
 };
 use crate::event_listener::Listener;
@@ -13,7 +14,9 @@ use leptos::html::Input;
 use leptos::leptos_dom::helpers::IntervalHandle;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
-use resonance_types::ipc::{event, GameClient, GameClients, SendChat, CLIENT_GONE_LINE};
+use resonance_types::ipc::{
+    event, GameClient, GameClients, SendChat, SendFriendChat, CLIENT_GONE_LINE,
+};
 use resonance_types::SendChatChannel;
 use std::time::Duration;
 
@@ -43,9 +46,53 @@ pub fn ChatComposer() -> impl IntoView {
         }
     };
 
-    let draft = RwSignal::new(String::new());
-    let sending = RwSignal::new(false);
-    let status = RwSignal::new(None::<Status>);
+    // One box for each key: the channel tabs share `Public`, a friend tab has its own. Kept while
+    // SRchat runs, not saved; closing a friend tab drops its box.
+    let boxes = RwSignal::new(Boxes::default());
+    // The box of the open tab; `None` for a stored `FRIEND:` text that is no friend tab.
+    let key = move || box_key(&active_tab.get());
+    let draft_of =
+        move |k: Option<BoxKey>| k.map(|k| boxes.with(|b| b.draft(k))).unwrap_or_default();
+    let draft = move || draft_of(key());
+    let sending = move || key().is_some_and(|k| boxes.with(|b| b.sending(k)));
+    let status = move || key().and_then(|k| boxes.with(|b| b.status(k)));
+    let friend_tabs = signals.config.friend_tabs;
+    Effect::new(move |_| {
+        let open: Vec<(u64, u64)> =
+            friend_tabs.with(|t| t.iter().map(|t| (t.own_uid, t.friend_uid)).collect());
+        boxes.update(|b| b.keep_friends(&open));
+    });
+    // Who a friend tab sends to: the name of the friend, and mine with two or more characters.
+    let conversations = signals.chat.conversations;
+    let friend_line = move || match key() {
+        Some(BoxKey::Friend(own, friend)) => {
+            let name = friend_tabs.with(|tabs| {
+                conversations.with(|lists| {
+                    let saved = tabs
+                        .iter()
+                        .find(|t| t.own_uid == own && t.friend_uid == friend)
+                        .cloned()
+                        .unwrap_or_default();
+                    crate::friend_view::tab_name(
+                        crate::friend_view::find(lists, own, friend),
+                        &saved,
+                    )
+                })
+            });
+            let own_name = conversations.with(|lists| {
+                (lists.len() >= 2).then(|| {
+                    lists
+                        .iter()
+                        .find(|l| l.own_uid == own)
+                        .and_then(|l| l.own_name.clone())
+                        .unwrap_or_else(|| crate::friend_view::UNKNOWN_NAME.to_owned())
+                })
+            });
+            Some((name.clone(), target_line(&name, own_name.as_deref())))
+        }
+        _ => None,
+    };
+    let on_friend_box = move || matches!(key(), Some(BoxKey::Friend(..)));
     // Cooldowns by (client, channel), the clock they count against, and the one-second timer that
     // runs exactly while a cooldown does.
     let blocks = RwSignal::new(Vec::<CooldownBlock>::new());
@@ -93,19 +140,19 @@ pub fn ChatComposer() -> impl IntoView {
     });
 
     // Seconds left on the cooldown of the channel and client the next send goes with.
-    let left = move || {
-        seconds_left(
+    let left = move || match key() {
+        Some(BoxKey::Friend(own, _)) => friend_seconds_left(&blocks.get(), own, now.get()),
+        _ => seconds_left(
             &blocks.get(),
             send_target(&clients.get(), chosen.get()),
             channel(),
             now.get(),
-        )
+        ),
     };
-    let shown = move || shown_status(status.get().as_ref(), left());
-    let can_send_view =
-        move || send_allowed(&active_tab.get(), &draft.get(), sending.get(), left());
-    // On a friend tab the box is hidden, not removed (a draft survives), and nothing sends.
-    let on_friend_tab = move || !tab_allows_sending(&active_tab.get());
+    let shown = move || shown_status(status().as_ref(), left());
+    let can_send_view = move || send_allowed(&active_tab.get(), &draft(), sending(), left());
+    // A stored `FRIEND:` text that is no friend tab has no box and sends nothing.
+    let no_box = move || key().is_none();
 
     Effect::new(move |_| {
         let running = counting(&blocks.get(), now.get_untracked());
@@ -135,56 +182,100 @@ pub fn ChatComposer() -> impl IntoView {
         }
     });
 
+    let draft_untracked = move || {
+        key()
+            .map(|k| boxes.with_untracked(|b| b.draft(k)))
+            .unwrap_or_default()
+    };
+    let sending_untracked = move || key().is_some_and(|k| boxes.with_untracked(|b| b.sending(k)));
     let send = move || {
         if !send_allowed(
             &active_tab.get_untracked(),
-            &draft.get_untracked(),
-            sending.get_untracked(),
+            &draft_untracked(),
+            sending_untracked(),
             left(),
         ) {
             return;
         }
-        sending.set(true);
-        let channel = channel();
-        let text = draft.get_untracked();
+        // What goes out, and to which box its answer goes, is decided here, at the key press,
+        // before anything waits: a tab change in between changes neither.
+        let Some(box_at_press) = box_key(&active_tab.get_untracked()) else {
+            return;
+        };
+        let text = draft_untracked();
+        let Some(out) = outgoing(
+            &active_tab.get_untracked(),
+            channel(),
+            chosen.get_untracked(),
+            &text,
+        ) else {
+            return;
+        };
+        boxes.update(|b| b.set_sending(box_at_press, true));
         spawn_local(async move {
-            // The decision uses the list this refresh read, not the signal.
-            let list = refresh().await;
-            match send_plan(&list, chosen.get_untracked()) {
-                SendPlan::Gone => {
-                    chosen.set(None);
-                    status.set(Some(Status {
-                        tone: Tone::Error,
-                        text: CLIENT_GONE_LINE.to_string(),
-                    }));
-                }
-                SendPlan::Send(client) => {
-                    match call::<SendChat>(&send_request(channel, &text, client)).await {
+            match out {
+                Outgoing::Friend {
+                    own_uid,
+                    friend_uid,
+                    text,
+                } => {
+                    let reply = call::<SendFriendChat>(&SendFriendChat {
+                        own_uid,
+                        friend_uid,
+                        text,
+                    })
+                    .await;
+                    // The signals are gone once the composer is (setting off).
+                    match reply {
                         Ok(verdict) => {
-                            if clears_draft(&verdict) {
-                                draft.set(String::new());
-                            }
                             let t = now_ms();
-                            // The signals are gone once the composer is (setting off).
                             let _ = now.try_set(t);
-                            if let Some(b) = block_from(&verdict, client, channel, t) {
+                            if let Some(b) = block_from_friend(&verdict, own_uid, t) {
                                 let _ = blocks.try_update(|v| add_block(v, b));
                             }
-                            let _ = status.try_set(status_of(&verdict));
+                            if let Some(code) = unknown_refusal_code(&verdict) {
+                                leptos::logging::warn!("friend send refused, code {code}");
+                            }
+                            let _ = boxes.try_update(|b| b.finish(box_at_press, &verdict));
                         }
                         Err(e) => {
-                            if clears_choice(&e) {
-                                chosen.set(None);
+                            let _ = boxes.try_update(|b| b.fail(box_at_press, &e));
+                        }
+                    }
+                }
+                Outgoing::Chat {
+                    channel,
+                    client,
+                    text,
+                } => {
+                    // The decision uses the list this refresh read, not the signal.
+                    let list = refresh().await;
+                    match send_plan(&list, client) {
+                        SendPlan::Gone => {
+                            chosen.set(None);
+                            let _ = boxes.try_update(|b| b.fail(box_at_press, CLIENT_GONE_LINE));
+                        }
+                        SendPlan::Send(client) => {
+                            match call::<SendChat>(&send_request(channel, &text, client)).await {
+                                Ok(verdict) => {
+                                    let t = now_ms();
+                                    let _ = now.try_set(t);
+                                    if let Some(b) = block_from(&verdict, client, channel, t) {
+                                        let _ = blocks.try_update(|v| add_block(v, b));
+                                    }
+                                    let _ = boxes.try_update(|b| b.finish(box_at_press, &verdict));
+                                }
+                                Err(e) => {
+                                    if clears_choice(&e) {
+                                        chosen.set(None);
+                                    }
+                                    let _ = boxes.try_update(|b| b.fail(box_at_press, &e));
+                                }
                             }
-                            status.set(Some(Status {
-                                tone: Tone::Error,
-                                text: e,
-                            }));
                         }
                     }
                 }
             }
-            sending.set(false);
             if let Some(input) = input_ref.get_untracked() {
                 let _ = input.focus();
             }
@@ -192,13 +283,17 @@ pub fn ChatComposer() -> impl IntoView {
     };
 
     view! {
-        <Show when=on_friend_tab>
-            <div class="shrink-0 border-t border-base-content/10 px-2 py-1.5 text-[11px] text-base-content/60">
-                {crate::friend_view::NO_SEND_LINE}
-            </div>
-        </Show>
-        <div class="flex flex-col shrink-0 border-t border-base-content/10" class:hidden=on_friend_tab>
+        <div class="flex flex-col shrink-0 border-t border-base-content/10" class:hidden=no_box>
             <div class="flex items-center gap-1 px-2 py-1">
+                <Show when=on_friend_box>
+                    <span
+                        class="text-[11px] text-base-content/70 shrink-0 max-w-[40%] truncate"
+                        title=move || friend_line().map(|l| l.1).unwrap_or_default()
+                    >
+                        {move || friend_line().map(|l| l.1).unwrap_or_default()}
+                    </span>
+                </Show>
+                <Show when=move || !on_friend_box()>
                 <select
                     class="select select-xs w-auto"
                     on:change=move |ev| {
@@ -242,14 +337,22 @@ pub fn ChatComposer() -> impl IntoView {
                         }}
                     </select>
                 </Show>
+                </Show>
                 <input
                     node_ref=input_ref
                     type="text"
                     class="input input-xs flex-1 min-w-0"
-                    placeholder="메시지 입력 (Enter: 보내기)"
-                    prop:value=move || draft.get()
-                    prop:readOnly=move || sending.get()
-                    on:input=move |ev| draft.set(event_target_value(&ev))
+                    placeholder=move || match friend_line() {
+                        Some((name, _)) => placeholder_for(&name),
+                        None => "메시지 입력 (Enter: 보내기)".to_owned(),
+                    }
+                    prop:value=move || draft()
+                    prop:readOnly=move || sending()
+                    on:input=move |ev| {
+                        if let Some(k) = key() {
+                            boxes.update(|b| b.set_draft(k, &event_target_value(&ev)));
+                        }
+                    }
                     on:keydown=move |ev| {
                         if enter_sends(&ev.key(), ev.shift_key(), ev.is_composing(), ev.key_code()) {
                             ev.prevent_default();
@@ -259,11 +362,11 @@ pub fn ChatComposer() -> impl IntoView {
                 />
                 <span
                     class="text-[10px] tabular-nums"
-                    class=("text-error", move || counter_over(&draft.get()))
-                    class=("text-base-content/50", move || !counter_over(&draft.get()))
+                    class=("text-error", move || counter_over(&draft()))
+                    class=("text-base-content/50", move || !counter_over(&draft()))
                     title=COUNTER_TITLE
                 >
-                    {move || counter_text(&draft.get())}
+                    {move || counter_text(&draft())}
                 </span>
                 <button
                     class="btn btn-xs btn-success"
