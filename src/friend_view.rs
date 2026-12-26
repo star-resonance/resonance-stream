@@ -289,6 +289,12 @@ pub fn row_name(m: &ChatMessage, tab: Tab, lists: &[ConversationList]) -> String
     }
 }
 
+/// Whether opening `tab` by a click or the tab shortcut arms the seen number: a friend tab does.
+/// A tab restored at start does not go through here, so its unread count stays.
+pub fn arms_seen(tab: Tab) -> bool {
+    tab.is_friend()
+}
+
 /// The tab the title bar's compact button switches to, or `None` to keep the active one: the
 /// system tab and a friend tab stay; any other goes to the custom tab.
 pub fn compact_switch(active: &str) -> Option<Tab> {
@@ -606,6 +612,14 @@ mod tests {
         assert_eq!(should_mark(Tab::All, &lists, true, true), None);
         assert_eq!(should_mark(Tab::Friend(10, 99), &lists, true, true), None);
         assert_eq!(should_mark(Tab::Friend(11, 20), &lists, true, true), None);
+    }
+
+    #[test]
+    fn opening_a_friend_tab_by_hand_arms_the_seen_number_and_no_other_tab_does() {
+        assert!(arms_seen(Tab::Friend(10, 20)));
+        assert!(!arms_seen(Tab::All));
+        assert!(!arms_seen(Tab::Custom));
+        assert!(!arms_seen(Tab::System));
     }
 
     #[test]
