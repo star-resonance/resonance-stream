@@ -3,8 +3,10 @@
 //! component (`components/chat_composer.rs`) only wires signals and events.
 
 use crate::chat_view::Tab;
+use crate::friend_view::UNKNOWN_NAME;
 use resonance_types::ipc::{GameClient, SendChat, SendVerdict, CLIENT_GONE_LINE};
 use resonance_types::{prepare_text, SendChatChannel, SendTextError, MAX_TEXT_UTF16};
+use std::collections::HashMap;
 
 /// The counter's tooltip: the limit is the game's, in UTF-16 units.
 pub const COUNTER_TITLE: &str = "글자 수는 UTF-16 기준이라 이모지는 2로 셉니다.";
@@ -46,16 +48,177 @@ pub fn module_line(label: &str, percent: u8) -> Option<String> {
     Some(format!("게임 내 전송 모듈을 내려받는 중... {percent}%"))
 }
 
-/// Whether the tab the user is on may send at all. A friend tab may not: a message typed there
-/// would go to the last channel (World, for example), a public one. The channel tabs, 전체, the
-/// custom tab and the system tab keep the composer as ever.
+/// Whether the tab the user is on may send at all: every tab but a stored `FRIEND:` text that
+/// cannot be read as a friend tab (it sends nothing, rather than a public line).
 pub fn tab_allows_sending(tab_label: &str) -> bool {
-    !Tab::parse(tab_label).is_some_and(Tab::is_friend)
+    box_key(tab_label).is_some()
 }
 
 /// Whether a send goes out now: the tab allows it, and `can_send_now` holds.
 pub fn send_allowed(tab_label: &str, draft: &str, sending: bool, left_secs: u32) -> bool {
     tab_allows_sending(tab_label) && can_send_now(draft, sending, left_secs)
+}
+
+/// What one message box is for: the channel tabs share `Public`; a friend tab has its own box
+/// for the pair (my character, the friend).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum BoxKey {
+    Public,
+    Friend(u64, u64),
+}
+
+/// The box a stored tab uses; `None` for a `FRIEND:` text that is no friend tab.
+pub fn box_key(tab_label: &str) -> Option<BoxKey> {
+    match Tab::parse(tab_label) {
+        Some(Tab::Friend(own, friend)) => Some(BoxKey::Friend(own, friend)),
+        _ if tab_label.starts_with("FRIEND:") => None,
+        _ => Some(BoxKey::Public),
+    }
+}
+
+/// What a key press sends, decided once and before anything waits.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Outgoing {
+    /// `send_chat` to a channel, with the picked game (checked later against the list).
+    Chat {
+        channel: SendChatChannel,
+        client: Option<u32>,
+        text: String,
+    },
+    /// `send_friend_chat` with the tab's two IDs; the game is found by the backend.
+    Friend {
+        own_uid: u64,
+        friend_uid: u64,
+        text: String,
+    },
+}
+
+/// The one place that decides what a send does. A friend tab only gives a friend send, whatever
+/// channel or game is picked; every other tab only gives a channel send; an unreadable
+/// `FRIEND:` tab gives nothing.
+pub fn outgoing(
+    tab_label: &str,
+    channel: SendChatChannel,
+    client: Option<u32>,
+    draft: &str,
+) -> Option<Outgoing> {
+    Some(match box_key(tab_label)? {
+        BoxKey::Friend(own_uid, friend_uid) => Outgoing::Friend {
+            own_uid,
+            friend_uid,
+            text: draft.to_string(),
+        },
+        BoxKey::Public => Outgoing::Chat {
+            channel,
+            client,
+            text: draft.to_string(),
+        },
+    })
+}
+
+/// A box's draft, status line and sending flag.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct BoxState {
+    draft: String,
+    status: Option<Status>,
+    sending: bool,
+}
+
+/// Every box, by key. Kept while SRchat runs, not saved.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Boxes(HashMap<BoxKey, BoxState>);
+
+impl Boxes {
+    pub fn draft(&self, key: BoxKey) -> String {
+        self.0
+            .get(&key)
+            .map(|b| b.draft.clone())
+            .unwrap_or_default()
+    }
+    pub fn status(&self, key: BoxKey) -> Option<Status> {
+        self.0.get(&key).and_then(|b| b.status.clone())
+    }
+    pub fn sending(&self, key: BoxKey) -> bool {
+        self.0.get(&key).is_some_and(|b| b.sending)
+    }
+    pub fn set_draft(&mut self, key: BoxKey, draft: &str) {
+        self.0.entry(key).or_default().draft = draft.to_string();
+    }
+    pub fn set_sending(&mut self, key: BoxKey, sending: bool) {
+        self.0.entry(key).or_default().sending = sending;
+    }
+    pub fn set_status(&mut self, key: BoxKey, status: Option<Status>) {
+        self.0.entry(key).or_default().status = status;
+    }
+    /// The answer of a send: clears the draft when it went out, stores the line, ends sending.
+    pub fn finish(&mut self, key: BoxKey, verdict: &SendVerdict) {
+        let b = self.0.entry(key).or_default();
+        if clears_draft(verdict) {
+            b.draft.clear();
+        }
+        b.status = match (key, verdict) {
+            (BoxKey::Friend(..), SendVerdict::Refused { code }) => Some(Status {
+                tone: Tone::Error,
+                text: friend_refusal_line(*code).to_string(),
+            }),
+            _ => status_of(verdict),
+        };
+        b.sending = false;
+    }
+    /// A failed send (before the server): the draft stays, the sentence shows.
+    pub fn fail(&mut self, key: BoxKey, sentence: &str) {
+        let b = self.0.entry(key).or_default();
+        b.status = Some(Status {
+            tone: Tone::Error,
+            text: sentence.to_string(),
+        });
+        b.sending = false;
+    }
+    /// Closing a friend tab drops its box.
+    pub fn drop_box(&mut self, key: BoxKey) {
+        if key != BoxKey::Public {
+            self.0.remove(&key);
+        }
+    }
+}
+
+/// The sentence for the server's refusal number on a friend send (the numbers of the game's own
+/// list; not verified on today's game). Any other number gets the general sentence.
+pub fn friend_refusal_line(code: u32) -> &'static str {
+    match code {
+        5201 => "이 친구에게는 보낼 수 없습니다.",
+        5202 => "상대가 나를 차단해 보낼 수 없습니다.",
+        5220 => "채팅이 제한되어 보낼 수 없습니다.",
+        _ => "서버가 메시지를 받지 않았습니다.",
+    }
+}
+
+/// The number of a refusal this ui has no sentence for, to go to the system log.
+pub fn unknown_refusal_code(verdict: &SendVerdict) -> Option<u32> {
+    match verdict {
+        SendVerdict::Refused { code } if !matches!(code, 5201 | 5202 | 5220) => Some(*code),
+        _ => None,
+    }
+}
+
+/// Who gets the message, shown in place of the pickers: `Amber에게`, or `Rook → Amber` when
+/// there are conversations of two or more characters. An unknown name reads `이름 미확인`.
+pub fn target_line(friend_name: &str, own_name: Option<&str>) -> String {
+    let name = if friend_name.trim().is_empty() {
+        UNKNOWN_NAME
+    } else {
+        friend_name
+    };
+    match own_name {
+        Some(own) => format!("{own} → {name}"),
+        None => format!("{name}에게"),
+    }
+}
+
+/// The placeholder of a friend tab's input.
+pub fn placeholder_for(friend_name: &str) -> String {
+    let name = target_line(friend_name, None);
+    format!("{name} 메시지 입력 (Enter: 보내기)")
 }
 
 /// The channel a tab preselects; `None` for tabs without one (the picker stays).
@@ -167,6 +330,9 @@ pub fn clears_draft(verdict: &SendVerdict) -> bool {
 pub struct CooldownBlock {
     pub client: Option<u32>,
     pub channel: SendChatChannel,
+    /// `Some(my character)` for the cooldown of friend sends (one for each of my characters,
+    /// whatever the friend); `None` for a channel's. `client` and `channel` mean nothing then.
+    pub friend_own: Option<u64>,
     pub until_ms: u64,
 }
 
@@ -182,18 +348,44 @@ pub fn block_from(
         SendVerdict::Cooldown { remaining_secs } if *remaining_secs > 0 => Some(CooldownBlock {
             client,
             channel,
+            friend_own: None,
             until_ms: arrived_ms + u64::from((*remaining_secs).min(600)) * 1000,
         }),
         _ => None,
     }
 }
 
-/// Adds a block, replacing the one for the same client and channel.
+/// The block a verdict makes for a friend send of my character `own`.
+pub fn block_from_friend(
+    verdict: &SendVerdict,
+    own: u64,
+    arrived_ms: u64,
+) -> Option<CooldownBlock> {
+    block_from(verdict, None, SendChatChannel::ALL[0], arrived_ms).map(|b| CooldownBlock {
+        friend_own: Some(own),
+        ..b
+    })
+}
+
+/// Whole seconds left on the cooldown of friend sends of my character `own`; 0 when none.
+pub fn friend_seconds_left(blocks: &[CooldownBlock], own: u64, now_ms: u64) -> u32 {
+    blocks
+        .iter()
+        .find(|b| b.friend_own == Some(own))
+        .map_or(0, |b| left_secs(b, now_ms))
+}
+
+fn left_secs(b: &CooldownBlock, now_ms: u64) -> u32 {
+    u32::try_from(b.until_ms.saturating_sub(now_ms).div_ceil(1000)).unwrap_or(u32::MAX)
+}
+
+/// Adds a block, replacing the one for the same client and channel (or the same character's
+/// friend cooldown).
 pub fn add_block(blocks: &mut Vec<CooldownBlock>, new: CooldownBlock) {
-    match blocks
-        .iter_mut()
-        .find(|b| b.client == new.client && b.channel == new.channel)
-    {
+    match blocks.iter_mut().find(|b| {
+        b.friend_own == new.friend_own
+            && (new.friend_own.is_some() || (b.client == new.client && b.channel == new.channel))
+    }) {
         Some(old) => *old = new,
         None => blocks.push(new),
     }
@@ -208,11 +400,8 @@ pub fn seconds_left(
 ) -> u32 {
     blocks
         .iter()
-        .find(|b| b.client == client && b.channel == channel)
-        .map_or(0, |b| {
-            let left = b.until_ms.saturating_sub(now_ms);
-            u32::try_from(left.div_ceil(1000)).unwrap_or(u32::MAX)
-        })
+        .find(|b| b.friend_own.is_none() && b.client == client && b.channel == channel)
+        .map_or(0, |b| left_secs(b, now_ms))
 }
 
 /// Whether any block is still running (the timer runs exactly then).
@@ -553,6 +742,7 @@ mod tests {
         CooldownBlock {
             client,
             channel,
+            friend_own: None,
             until_ms: T + secs * 1000,
         }
     }
@@ -712,16 +902,14 @@ mod tests {
     }
 
     #[test]
-    fn on_a_friend_tab_sending_is_refused_whatever_the_draft_and_the_saved_channel() {
+    fn a_friend_tab_sends_and_preselects_no_channel() {
         for label in ["FRIEND:10:20", "FRIEND:11:99999"] {
-            assert!(!tab_allows_sending(label));
-            for draft in ["안녕하세요", "a", "  x  ", "", &"가".repeat(70)] {
-                assert!(!send_allowed(label, draft, false, 0), "{label} {draft:?}");
-            }
-            // The saved channel is no input to it: every channel's pick still refuses here.
-            for c in SendChatChannel::ALL {
-                assert_eq!(preselect(label), None, "{c:?}");
-            }
+            assert!(tab_allows_sending(label));
+            assert!(send_allowed(label, "안녕하세요", false, 0));
+            assert!(!send_allowed(label, "", false, 0));
+            assert!(!send_allowed(label, "a", true, 0));
+            assert!(!send_allowed(label, "a", false, 3));
+            assert_eq!(preselect(label), None);
         }
     }
 
@@ -744,5 +932,171 @@ mod tests {
         assert!(!send_allowed("월드", "안녕", true, 0));
         assert!(!send_allowed("월드", "안녕", false, 5));
         assert!(!send_allowed("월드", "", false, 0));
+    }
+
+    // ---- the boxes of a friend tab (FRD-4b) ----
+
+    fn text_of(o: &Outgoing) -> &str {
+        match o {
+            Outgoing::Chat { text, .. } | Outgoing::Friend { text, .. } => text,
+        }
+    }
+
+    #[test]
+    fn a_friend_tab_can_only_give_a_friend_send_whatever_is_picked() {
+        for ch in SendChatChannel::ALL {
+            for game in [None, Some(7)] {
+                assert_eq!(
+                    outgoing("FRIEND:10:20", ch, game, "hi"),
+                    Some(Outgoing::Friend {
+                        own_uid: 10,
+                        friend_uid: 20,
+                        text: "hi".into()
+                    })
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn every_other_tab_can_only_give_a_channel_send() {
+        for tab in ["월드", "전체", "커스텀", "???"] {
+            let o = outgoing(tab, SendChatChannel::Guild, Some(7), "  hi\n").unwrap();
+            assert_eq!(
+                o,
+                Outgoing::Chat {
+                    channel: SendChatChannel::Guild,
+                    client: Some(7),
+                    text: "  hi\n".into()
+                },
+                "{tab}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_stored_friend_tab_that_cannot_be_read_sends_nothing() {
+        for tab in [
+            "FRIEND:10",
+            "FRIEND:",
+            "FRIEND:x:20",
+            "FRIEND:0:20",
+            "FRIEND:10:20:30",
+        ] {
+            assert_eq!(
+                outgoing(tab, SendChatChannel::World, None, "hi"),
+                None,
+                "{tab}"
+            );
+            assert_eq!(box_key(tab), None, "{tab}");
+        }
+        assert_eq!(box_key("월드"), Some(BoxKey::Public));
+        assert_eq!(box_key("FRIEND:10:20"), Some(BoxKey::Friend(10, 20)));
+        assert!(!send_allowed("FRIEND:10", "hi", false, 0));
+        assert!(send_allowed("FRIEND:10:20", "hi", false, 0));
+    }
+
+    #[test]
+    fn a_draft_stays_in_its_own_box() {
+        let mut b = Boxes::default();
+        let amber = BoxKey::Friend(10, 20);
+        b.set_draft(amber, "for amber");
+        assert_eq!(b.draft(amber), "for amber");
+        assert_eq!(b.draft(BoxKey::Friend(10, 21)), "");
+        assert_eq!(b.draft(BoxKey::Friend(11, 20)), "");
+        assert_eq!(b.draft(BoxKey::Public), "");
+        b.set_draft(BoxKey::Public, "world line");
+        assert_eq!(b.draft(amber), "for amber");
+        assert_eq!(b.draft(BoxKey::Public), "world line");
+    }
+
+    #[test]
+    fn the_answer_goes_to_the_box_it_came_from() {
+        // The tab changed while the send waited: the key was taken at the key press.
+        let mut b = Boxes::default();
+        let first = BoxKey::Friend(10, 20);
+        let second = BoxKey::Friend(10, 21);
+        b.set_draft(first, "one");
+        b.set_draft(second, "two");
+        b.set_sending(first, true);
+        assert!(b.sending(first));
+        assert!(!b.sending(second));
+        b.finish(first, &SendVerdict::Sent);
+        assert_eq!(b.draft(first), "");
+        assert_eq!(b.draft(second), "two");
+        assert!(!b.sending(first));
+    }
+
+    #[test]
+    fn a_refusal_keeps_the_draft_and_says_why() {
+        let k = BoxKey::Friend(10, 20);
+        for (code, line) in [
+            (5201, "이 친구에게는 보낼 수 없습니다."),
+            (5202, "상대가 나를 차단해 보낼 수 없습니다."),
+            (5220, "채팅이 제한되어 보낼 수 없습니다."),
+            (9999, "서버가 메시지를 받지 않았습니다."),
+        ] {
+            let mut b = Boxes::default();
+            b.set_draft(k, "hi");
+            b.finish(k, &SendVerdict::Refused { code });
+            assert_eq!(b.draft(k), "hi", "{code}");
+            assert_eq!(b.status(k).unwrap().text, line, "{code}");
+            assert_eq!(b.status(k).unwrap().tone, Tone::Error);
+        }
+        assert_eq!(
+            unknown_refusal_code(&SendVerdict::Refused { code: 9999 }),
+            Some(9999)
+        );
+        assert_eq!(
+            unknown_refusal_code(&SendVerdict::Refused { code: 5202 }),
+            None
+        );
+        assert_eq!(unknown_refusal_code(&SendVerdict::Sent), None);
+    }
+
+    #[test]
+    fn closing_a_friend_tab_drops_its_box() {
+        let mut b = Boxes::default();
+        let k = BoxKey::Friend(10, 20);
+        b.set_draft(k, "x");
+        b.drop_box(k);
+        assert_eq!(b.draft(k), "");
+        b.set_draft(BoxKey::Public, "y");
+        b.drop_box(BoxKey::Public);
+        assert_eq!(b.draft(BoxKey::Public), "y");
+    }
+
+    #[test]
+    fn a_friend_cooldown_stops_all_friends_of_that_character_only() {
+        let fb = block_from_friend(&cd(5), 10, T).unwrap();
+        assert_eq!(fb.until_ms, T + 5000);
+        let b = [fb];
+        assert_eq!(friend_seconds_left(&b, 10, T), 5);
+        assert_eq!(friend_seconds_left(&b, 11, T), 0);
+        // Not the public channels.
+        for ch in SendChatChannel::ALL {
+            assert_eq!(seconds_left(&b, A, ch, T), 0);
+            assert_eq!(seconds_left(&b, None, ch, T), 0);
+        }
+        // A public block does not stop a friend.
+        assert_eq!(friend_seconds_left(&[block(A, W, 9)], 10, T), 0);
+        // One entry for each character.
+        let mut v = vec![fb];
+        add_block(&mut v, block_from_friend(&cd(8), 10, T).unwrap());
+        assert_eq!(v.len(), 1);
+        add_block(&mut v, block_from_friend(&cd(8), 11, T).unwrap());
+        assert_eq!(v.len(), 2);
+        assert_eq!(block_from_friend(&cd(0), 10, T), None);
+    }
+
+    #[test]
+    fn the_target_line_names_who_gets_the_message() {
+        assert_eq!(target_line("Amber", None), "Amber에게");
+        assert_eq!(target_line("Amber", Some("Rook")), "Rook → Amber");
+        assert_eq!(target_line("", None), "이름 미확인에게");
+        assert_eq!(
+            placeholder_for("Amber"),
+            "Amber에게 메시지 입력 (Enter: 보내기)"
+        );
     }
 }
