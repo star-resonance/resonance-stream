@@ -152,7 +152,10 @@ impl Boxes {
     }
     /// The answer of a send: clears the draft when it went out, stores the line, ends sending.
     pub fn finish(&mut self, key: BoxKey, verdict: &SendVerdict) {
-        let b = self.0.entry(key).or_default();
+        // An answer for a box that is gone (its tab was closed meanwhile) is dropped.
+        let Some(b) = self.0.get_mut(&key) else {
+            return;
+        };
         if clears_draft(verdict) {
             b.draft.clear();
         }
@@ -167,7 +170,9 @@ impl Boxes {
     }
     /// A failed send (before the server): the draft stays, the sentence shows.
     pub fn fail(&mut self, key: BoxKey, sentence: &str) {
-        let b = self.0.entry(key).or_default();
+        let Some(b) = self.0.get_mut(&key) else {
+            return;
+        };
         b.status = Some(Status {
             tone: Tone::Error,
             text: sentence.to_string(),
@@ -1065,6 +1070,19 @@ mod tests {
         assert_eq!(b.draft(BoxKey::Public), "p");
         assert_eq!(b.draft(BoxKey::Friend(10, 20)), "");
         assert_eq!(b.draft(BoxKey::Friend(10, 21)), "b");
+    }
+
+    #[test]
+    fn an_answer_for_a_closed_tab_brings_its_box_back_no_more() {
+        let mut b = Boxes::default();
+        let k = BoxKey::Friend(10, 20);
+        b.set_draft(k, "x");
+        b.set_sending(k, true);
+        b.keep_friends(&[]);
+        b.finish(k, &SendVerdict::Refused { code: 5202 });
+        b.fail(k, "sentence");
+        assert_eq!(b.status(k), None);
+        assert_eq!(b, Boxes::default());
     }
 
     #[test]
