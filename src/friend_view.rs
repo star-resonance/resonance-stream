@@ -12,8 +12,6 @@ pub const UNKNOWN_NAME: &str = "이름 미확인";
 pub const SEARCH_FROM: usize = 9;
 /// The line on a friend tab that has no message yet.
 pub const EMPTY_LINE: &str = "SRchat을 켠 뒤에 주고받은 메시지만 표시됩니다";
-/// The line that stands where the message box would be on a friend tab.
-pub const NO_SEND_LINE: &str = "친구에게 보내기는 아직 지원하지 않습니다";
 /// The refusal when a 21st friend tab is asked for.
 pub const FULL_LINE: &str = "친구 탭은 최대 20개까지 열 수 있습니다";
 

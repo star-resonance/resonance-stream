@@ -174,6 +174,13 @@ impl Boxes {
         });
         b.sending = false;
     }
+    /// Drops the box of every friend tab that is no longer open (closing a tab drops its draft).
+    pub fn keep_friends(&mut self, open: &[(u64, u64)]) {
+        self.0.retain(|k, _| match k {
+            BoxKey::Public => true,
+            BoxKey::Friend(own, friend) => open.contains(&(*own, *friend)),
+        });
+    }
     /// Closing a friend tab drops its box.
     pub fn drop_box(&mut self, key: BoxKey) {
         if key != BoxKey::Public {
@@ -936,12 +943,6 @@ mod tests {
 
     // ---- the boxes of a friend tab (FRD-4b) ----
 
-    fn text_of(o: &Outgoing) -> &str {
-        match o {
-            Outgoing::Chat { text, .. } | Outgoing::Friend { text, .. } => text,
-        }
-    }
-
     #[test]
     fn a_friend_tab_can_only_give_a_friend_send_whatever_is_picked() {
         for ch in SendChatChannel::ALL {
@@ -1052,6 +1053,18 @@ mod tests {
             None
         );
         assert_eq!(unknown_refusal_code(&SendVerdict::Sent), None);
+    }
+
+    #[test]
+    fn only_the_boxes_of_open_friend_tabs_are_kept() {
+        let mut b = Boxes::default();
+        b.set_draft(BoxKey::Public, "p");
+        b.set_draft(BoxKey::Friend(10, 20), "a");
+        b.set_draft(BoxKey::Friend(10, 21), "b");
+        b.keep_friends(&[(10, 21)]);
+        assert_eq!(b.draft(BoxKey::Public), "p");
+        assert_eq!(b.draft(BoxKey::Friend(10, 20)), "");
+        assert_eq!(b.draft(BoxKey::Friend(10, 21)), "b");
     }
 
     #[test]
